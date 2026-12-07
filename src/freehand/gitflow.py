@@ -82,7 +82,13 @@ def summary(cwd: Path, pr: bool = True) -> dict[str, Any]:
     except WorkbenchError:
         return {"repo": False}
     branch = _try(root, "branch", "--show-current")
-    files = [line for line in git(root, "status", "--porcelain=v1", "--untracked-files=normal").splitlines() if line]
+    files = []
+    records = iter(git(root, "status", "--porcelain=v1", "-z", "--untracked-files=normal").split("\0"))
+    for record in records:
+        if record:
+            files.append(record[3:])
+            if "R" in record[:2] or "C" in record[:2]:
+                next(records, None)                 # -z emits the destination first, then the old path
     remotes = _try(root, "remote").splitlines()
     upstream = _try(root, "rev-parse", "--abbrev-ref", "@{upstream}")
     ahead = behind = 0
@@ -97,7 +103,7 @@ def summary(cwd: Path, pr: bool = True) -> dict[str, Any]:
     base = default_branch(root, remote)
     main = main_worktree(root)
     out = {"repo": True, "root": str(root), "branch": branch, "changes": len(files), "upstream": upstream,
-           "changed": [line[3:].split(" -> ")[-1].strip('"') for line in files[:20]],
+           "changed": files[:20],
            "ahead": ahead, "behind": behind, "remote": remote, "default": base,
            "web": web_url(_try(root, "remote", "get-url", remote)) if remote else None,
            "worktree": main != root, "main": str(main), "gh": bool(shutil.which("gh")),
