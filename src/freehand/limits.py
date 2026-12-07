@@ -16,6 +16,7 @@ signed in; its numbers are those of the account Codex is signed in to.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -117,16 +118,31 @@ def _rpc(command: list[str], calls: list[tuple[str, dict[str, Any] | None]], tim
         proc.wait()
 
 
-def _codex_windows(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+def _finite_number(value: Any) -> float | None:
+    if type(value) not in (int, float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _codex_windows(snapshot: Any) -> list[dict[str, Any]]:
     windows = []
+    if not isinstance(snapshot, dict):
+        return windows
     for key in ("primary", "secondary"):
         w = snapshot.get(key)
-        if not isinstance(w, dict) or not isinstance(w.get("usedPercent"), (int, float)):
+        if not isinstance(w, dict):
             continue
-        resets, minutes = w.get("resetsAt"), w.get("windowDurationMins")
-        windows.append({"id": key, "used_percent": max(0.0, min(100.0, float(w["usedPercent"]))),
-                        "minutes": int(minutes) if isinstance(minutes, (int, float)) and minutes > 0 else None,
-                        "resets_at": float(resets) if isinstance(resets, (int, float)) and resets > 0 else None})
+        percent = _finite_number(w.get("usedPercent"))
+        if percent is None:
+            continue
+        resets, minutes = _finite_number(w.get("resetsAt")), _finite_number(w.get("windowDurationMins"))
+        windows.append({"id": key, "used_percent": max(0.0, min(100.0, percent)),
+                        "minutes": int(minutes) if minutes is not None and minutes > 0 else None,
+                        "resets_at": resets if resets is not None and resets > 0 else None})
     return windows
 
 
@@ -145,12 +161,16 @@ def chatgpt() -> dict[str, Any]:
     except (OSError, ValueError) as exc:
         return {**base, "state": "error", "detail": str(exc)[:200]}
     if "error" in limits:
-        message = str((limits["error"] or {}).get("message") or "")
+        error = limits["error"]
+        message = str(error.get("message") or "") if isinstance(error, dict) else ""
         signed_out = any(word in message.lower() for word in ("401", "unauthorized", "not logged in", "auth"))
         return {**base, "state": "signed_out" if signed_out else "error", "login": CODEX_LOGIN,
                 "detail": message.splitlines()[0][:200] if message else ""}
-    result = limits.get("result") or {}
-    snapshot = (result.get("rateLimitsByLimitId") or {}).get("codex") or result.get("rateLimits") or {}
+    result = limits.get("result")
+    result = result if isinstance(result, dict) else {}
+    by_id = result.get("rateLimitsByLimitId")
+    snapshot = by_id.get("codex") if isinstance(by_id, dict) else None
+    snapshot = snapshot or result.get("rateLimits") or {}
     windows = _codex_windows(snapshot)
     if not windows:
         return {**base, "state": "error", "detail": "Codex returned no limits for this account."}
