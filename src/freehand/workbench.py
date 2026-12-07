@@ -132,13 +132,12 @@ def git_root(cwd: Path) -> Path:
 
 def git_status(cwd: Path) -> dict:
     root = git_root(cwd)
-    fields = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=normal").split("\0")
+    fields = iter(git(root, "status", "--porcelain=v1", "-z", "--untracked-files=normal").split("\0"))
     rows = []
-    while fields:
-        row = fields.pop(0)
+    for row in fields:
         if not row:
             continue
-        old = fields.pop(0) if row[0] in "RC" or row[1] in "RC" else None
+        old = next(fields) if row[0] in "RC" or row[1] in "RC" else None
         rows.append({"index": row[0], "worktree": row[1], "path": row[3:], "from": old})
     branch = git(root, "branch", "--show-current").strip()
     branches = git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
