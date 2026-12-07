@@ -122,7 +122,8 @@ class Snapshots:
             return []
 
     def _save(self, entries: list[dict[str, Any]]) -> None:
-        self.index.write_text(json.dumps(entries, indent=1) + "\n", encoding="utf-8")
+        from freehand.session import _atomic_write_json
+        _atomic_write_json(self.index, entries)
 
     def _commit(self, message: str) -> str:
         with self._locked():
