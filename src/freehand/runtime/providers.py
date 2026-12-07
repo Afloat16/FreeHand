@@ -106,6 +106,8 @@ def read_stream(lines: Any, listener: Callable[[str, dict[str, Any]], Any] | Non
             d = json.loads(data)
         except json.JSONDecodeError:
             continue
+        if not isinstance(d, dict):
+            raise StreamInterrupted("the stream returned JSON that is not an event object")
         kind = d.get("type") or event or ""
         if listener:
             listener(kind, d)
@@ -1021,6 +1023,8 @@ class Chat:
                 chunk = json.loads(data)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(chunk, dict):
+                raise StreamInterrupted("the stream returned JSON that is not an event object")
             if chunk.get("error"):
                 err = chunk["error"] if isinstance(chunk["error"], dict) else {"message": str(chunk["error"])}
                 raise StreamFailure(err.get("code") or err.get("type"), json.dumps({"error": err}))
