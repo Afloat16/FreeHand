@@ -75,8 +75,10 @@ def iter_sse(lines: Any) -> Iterator[tuple[str | None, str]]:
     """(event, data) pairs from a server-sent-events byte stream."""
     event: str | None = None
     data: list[str] = []
-    for raw in lines:
+    for index, raw in enumerate(lines):
         line = raw.decode("utf-8", "replace").rstrip("\r\n")
+        if index == 0 and line.startswith("\ufeff"):
+            line = line[1:]
         if not line:
             if data:
                 yield event, "\n".join(data)
