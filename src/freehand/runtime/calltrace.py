@@ -52,6 +52,40 @@ def _sha(text: str | bytes) -> str:
     return hashlib.sha256(text.encode("utf-8") if isinstance(text, str) else text).hexdigest()
 
 
+def _repair_tail(path: Path) -> None:
+    """Keep a complete final record, or discard a crash's partial append before resuming the trace."""
+    try:
+        f = path.open("r+b")
+    except FileNotFoundError:
+        return
+    with f:
+        pos = f.seek(0, 2)
+        if not pos:
+            return
+        f.seek(pos - 1)
+        if f.read(1) == b"\n":
+            return
+        chunks = []
+        while pos:
+            start = max(0, pos - 65536)
+            f.seek(start)
+            chunk = f.read(pos - start)
+            split = chunk.rfind(b"\n")
+            chunks.append(chunk[split + 1:])
+            pos = start + split + 1 if split >= 0 else start
+            if split >= 0:
+                break
+        try:
+            complete = isinstance(json.loads(b"".join(reversed(chunks))), dict)
+        except ValueError:
+            complete = False
+        if complete:
+            f.seek(0, 2)
+            f.write(b"\n")
+        else:
+            f.truncate(pos)
+
+
 def mark_cache_points(items: list[Any], points: list[int] | None) -> list[Any]:
     """*items* with a prompt-cache breakpoint on the last content block of each item in *points*; the items passed in
     are not changed."""
@@ -70,6 +104,8 @@ class Trace:
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.blobs, self.requests = self.dir / "blobs.jsonl", self.dir / "requests.jsonl"
+        for path in (self.blobs, self.requests):
+            _repair_tail(path)
         self.seen: set[str] = set()
         self.n, self.last = 0, []                       # the last request's number and item hashes
         if self.blobs.exists():
