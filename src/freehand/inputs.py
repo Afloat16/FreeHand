@@ -160,6 +160,9 @@ class ProjectHistory(FileHistory):
     def store_string(self, string: str) -> None:
         import datetime
         with open(self.filename, "ab") as f:
+            if os.name == "posix":
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX)         # keep a large paste's header and all lines together
             f.write(f"\n# {datetime.datetime.now()} · {self.cwd}\n".encode("utf-8", errors="replace"))
             for line in string.split("\n"):
                 f.write(f"+{line}\n".encode("utf-8", errors="replace"))
