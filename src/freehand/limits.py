@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -82,8 +83,18 @@ def install_codex() -> dict[str, Any]:
 def _rpc(command: list[str], calls: list[tuple[str, dict[str, Any] | None]], timeout: float) -> list[dict[str, Any]]:
     """Run an app server over standard input and output (a JSON object a line) and return the reply to each call."""
     proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            text=True, encoding="utf-8")
-    timer = threading.Timer(timeout, proc.kill)         # a server that never answers must not hold the request
+                            text=True, encoding="utf-8", start_new_session=os.name == "posix")
+
+    def stop() -> None:
+        try:
+            if os.name == "posix":
+                os.killpg(proc.pid, signal.SIGKILL)     # descendants may keep the reply pipe open
+            else:
+                proc.kill()
+        except ProcessLookupError:
+            pass
+
+    timer = threading.Timer(timeout, stop)             # a server that never answers must not hold the request
     timer.start()
     try:
         def send(obj: dict[str, Any]) -> None:
@@ -113,8 +124,11 @@ def _rpc(command: list[str], calls: list[tuple[str, dict[str, Any] | None]], tim
         return out
     finally:
         timer.cancel()
-        proc.kill()
+        stop()
         proc.wait()
+        for pipe in (proc.stdin, proc.stdout):
+            if pipe:
+                pipe.close()
 
 
 def _codex_windows(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
