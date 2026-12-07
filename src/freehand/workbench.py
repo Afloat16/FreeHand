@@ -426,13 +426,14 @@ class Workbench:
             for path in sorted(folder.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
                 if len(rows) >= 2000:
                     break
-                if path.name == ".git" or not (path.resolve() == base or base in path.resolve().parents):
-                    continue
                 try:
+                    resolved = path.resolve()
+                    if path.name == ".git" or not (resolved == base or base in resolved.parents):
+                        continue
                     stat = path.stat()
                     rows.append({"name": path.name, "path": str(path), "directory": path.is_dir(),
                                  "bytes": stat.st_size, "modified": stat.st_mtime, "symlink": path.is_symlink()})
-                except OSError:
+                except (OSError, RuntimeError):
                     pass
             return {"root": str(base), "folder": str(folder), "items": rows, "cut": len(rows) == 2000}
         if action == "git":
