@@ -137,6 +137,7 @@ class Stdio:
             self.proc.wait(3)
         except (OSError, subprocess.TimeoutExpired):
             self.proc.kill()
+            self.proc.wait()
 
 
 class Http:
