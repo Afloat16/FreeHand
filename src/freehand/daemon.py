@@ -76,6 +76,16 @@ def ping(state: dict[str, Any]) -> dict[str, Any] | None:
 def ensure(cwd: Path) -> dict[str, Any]:
     """The address of a background server of this build, started when there is none. {"url", "version", "reused",
     "stale"}: stale when an older build is kept because something is running in it."""
+    home = auth.home()
+    home.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(home / "web-start.lock", "a") as lock:
+        if os.name == "posix":
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        return _ensure(cwd)
+
+
+def _ensure(cwd: Path) -> dict[str, Any]:
     from freehand import __version__
     build = build_id()
     state = read_state()
