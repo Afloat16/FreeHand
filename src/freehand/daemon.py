@@ -108,13 +108,15 @@ def ensure(cwd: Path) -> dict[str, Any]:
     log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(log_fd, "ab") as log:
         prefix = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "freehand"]
-        subprocess.Popen([*prefix, "web", "--daemon"], cwd=str(cwd), stdin=subprocess.DEVNULL,
-                         stdout=log, stderr=log, start_new_session=True)   # its own session: it outlives the app
+        process = subprocess.Popen([*prefix, "web", "--daemon"], cwd=str(cwd), stdin=subprocess.DEVNULL,
+                                   stdout=log, stderr=log, start_new_session=True)   # it outlives the app
     end = time.time() + START_TIMEOUT_S
     while time.time() < end:
         state = read_state()
         if state and state.get("build") == build and ping(state) is not None:
             return {"url": state["url"], "version": __version__, "reused": False, "stale": False}
+        if process.poll() is not None:
+            break
         time.sleep(0.1)
     detail = ""
     try:
