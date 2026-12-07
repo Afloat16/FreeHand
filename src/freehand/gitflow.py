@@ -37,7 +37,7 @@ def _try(root: Path, *args: str) -> str:
 def default_branch(root: Path, remote: str) -> str:
     head = _try(root, "symbolic-ref", "--quiet", "--short", f"refs/remotes/{remote}/HEAD") if remote else ""
     if head:
-        return head.split("/", 1)[-1]
+        return head.removeprefix(remote + "/")
     branches = set(_try(root, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines())
     return next((b for b in ("main", "master", "trunk") if b in branches), "")
 
@@ -92,8 +92,9 @@ def summary(cwd: Path, pr: bool = True) -> dict[str, Any]:
             ahead, behind = int(counts[0]), int(counts[1])
     else:
         ahead = int(_try(root, "rev-list", "--count", "HEAD") or 0) if branch else 0
-    remote = upstream.split("/", 1)[0] if upstream else ("origin" if "origin" in remotes else
-                                                           (remotes[0] if remotes else ""))
+    remote = _try(root, "config", "--get", f"branch.{branch}.remote") if upstream else ""
+    if remote not in remotes:
+        remote = "origin" if "origin" in remotes else (remotes[0] if remotes else "")
     base = default_branch(root, remote)
     main = main_worktree(root)
     out = {"repo": True, "root": str(root), "branch": branch, "changes": len(files), "upstream": upstream,
