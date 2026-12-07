@@ -22,14 +22,16 @@ MAX_OUTPUT_LINES = 400
 
 def journal(d: Path) -> Iterator[dict[str, Any]]:
     try:
-        lines = (d / "log" / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+        with (d / "log" / "journal.jsonl").open("rb") as lines:
+            for raw in lines:
+                try:
+                    record = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(record, dict):
+                    yield record
     except FileNotFoundError:
         return
-    for raw in lines:
-        try:
-            yield json.loads(raw)
-        except ValueError:
-            continue
 
 
 def _args(raw: str, known: dict[str, Any] | None = None) -> dict[str, Any]:
