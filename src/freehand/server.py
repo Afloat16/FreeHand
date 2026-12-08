@@ -68,7 +68,7 @@ IMAGE_MAX = 4_000_000          # what the terminal interface accepts for one ima
 FILES_MAX = 20000              # files looked through for an @ mention
 # what the page may change in config.json, and the values each takes (None: back to the default)
 MAX_LISTED = 60                                   # projects in the sidebar, and sessions sent for each, at first
-PICTURE = re.compile(r"\d{4}\.(png|jpg|gif|webp)")    # an image kept with a session (export.store_image)
+PICTURE = export.PICTURE                         # an image kept with a session (export.store_image)
 # the page's own slash commands: a command file or skill of the same name does not take their place
 PAGE_COMMANDS = ("new", "model", "effort", "diff", "undo", "rewind", "context", "rename", "export", "copy", "mcp",
                  "skills", "login", "settings", "help", "pin", "archive")

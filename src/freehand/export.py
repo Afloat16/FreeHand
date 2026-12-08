@@ -18,6 +18,7 @@ from freehand import __version__, session
 from freehand.runtime.agent import image_mime
 
 MAX_OUTPUT_LINES = 400
+PICTURE = re.compile(r"[0-9]{4,}\.(png|jpg|gif|webp)")
 
 
 def journal(d: Path) -> Iterator[dict[str, Any]]:
@@ -177,7 +178,10 @@ def bash_output(entry: dict[str, Any]) -> str:
 
 def stored_images(d: Path) -> list[Path]:
     folder = d / "images"
-    return sorted(folder.iterdir()) if folder.is_dir() else []
+    if not folder.is_dir():
+        return []
+    return sorted((p for p in folder.iterdir() if PICTURE.fullmatch(p.name) and p.is_file()),
+                  key=lambda p: (int(p.stem), p.name))
 
 
 def store_image(d: Path, data: bytes) -> Path:
