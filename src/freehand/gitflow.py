@@ -24,7 +24,10 @@ def web_url(remote: str) -> str | None:
     remote = remote.strip()
     found = (re.fullmatch(r"[\w.-]+@([\w.-]+):([\w./-]+?)(?:\.git)?/?", remote)
              or re.fullmatch(r"(?:https|ssh)://(?:[^@/]+@)?([\w.-]+)(?::\d+)?/([\w./-]+?)(?:\.git)?/?", remote))
-    return f"https://{found.group(1)}/{found.group(2)}" if found else None
+    if not found:
+        return None
+    host = remote[8:].split("/", 1)[0].rsplit("@", 1)[-1] if remote.startswith("https://") else found.group(1)
+    return f"https://{host}/{found.group(2)}"
 
 
 def _try(root: Path, *args: str) -> str:
