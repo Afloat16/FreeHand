@@ -376,7 +376,7 @@ class Stdio:
         if self.stopped.is_set():
             return
         try:
-            self.queue.put_nowait((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
+            self.queue.put_nowait((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8", "backslashreplace"))
         except queue.Full:
             self.stopped.set()
 
