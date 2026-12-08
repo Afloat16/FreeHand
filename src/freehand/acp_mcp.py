@@ -11,6 +11,7 @@ import json
 import os
 import queue
 import re
+import select
 import shutil
 import signal
 import socket
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
@@ -177,6 +179,8 @@ class Slot:
         if not self.lock.acquire(blocking=False):
             raise mcp.McpError("This session MCP server is busy.")
         try:
+            deadline = time.monotonic() + max(.1, min(float(msg.get("timeout", 120)), 120))
+            hello = b""
             with self.guard:
                 if not allowed():
                     raise mcp.McpError("Session MCP request cancelled.")
@@ -187,7 +191,8 @@ class Slot:
                                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                                  stderr=subprocess.DEVNULL, start_new_session=True)
                     proc, replies = self.proc, self.replies
-                    proc.stdin.write((json.dumps({"name": self.name, "spec": self.spec}) + "\n").encode())
+                    os.set_blocking(proc.stdin.fileno(), False)
+                    hello = (json.dumps({"name": self.name, "spec": self.spec}) + "\n").encode()
 
                     def read() -> None:
                         try:
@@ -201,9 +206,24 @@ class Slot:
 
                     threading.Thread(target=read, daemon=True).start()
                 proc = self.proc
-                proc.stdin.write((json.dumps(msg) + "\n").encode())
-                proc.stdin.flush()
-            raw = self.replies.get(timeout=max(.1, min(float(msg.get("timeout", 120)), 120)))
+                fd = proc.stdin.fileno()
+            data = memoryview(hello + (json.dumps(msg) + "\n").encode())
+            while data:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise mcp.McpError("Session MCP request timed out.")
+                if not select.select([], [fd], [], min(.1, remaining))[1]:
+                    continue
+                # Writes are nonblocking; cancellation never waits behind a full pipe. The guard keeps a
+                # closed descriptor from being reused between the ownership check and the write.
+                with self.guard:
+                    if self.proc is not proc or not allowed():
+                        raise mcp.McpError("Session MCP request cancelled.")
+                    try:
+                        data = data[os.write(fd, data):]
+                    except BlockingIOError:
+                        continue
+            raw = self.replies.get(timeout=max(0, deadline - time.monotonic()))
             result = json.loads(raw)
             if "error" in result:
                 raise mcp.McpError("Session MCP request failed.")
