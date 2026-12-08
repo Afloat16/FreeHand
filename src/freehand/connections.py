@@ -83,6 +83,7 @@ def switch_provider(settings: dict, name: str, extra: dict) -> tuple[dict, list[
     if found:
         activate(data, found)
     else:
+        require(len(data["connections"]) < 100, "At most 100 connections may be saved.")
         cid = uuid.uuid4().hex[:12]
         data["connections"][cid] = {"name": label(config), "config": config}
         activate(data, cid)
