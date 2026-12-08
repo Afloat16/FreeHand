@@ -221,6 +221,8 @@ def merge_back(worktree: Path) -> dict[str, Any]:
     require(target != branch, "The main folder has this branch checked out already.", 409)
     require(not git(main, "status", "--porcelain=v1", "--untracked-files=no").strip(),
             f"The main folder ({main}) has uncommitted changes. Commit or stash them, then merge again.", 409)
+    require(not _try(main, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"),
+            f"Finish or abort the existing merge in {main} before merging this worktree.", 409)
     try:
         out = git(main, "merge", "--no-ff", "--no-edit", branch, timeout=120)
     except WorkbenchError as exc:
