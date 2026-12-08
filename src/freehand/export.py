@@ -104,6 +104,7 @@ def timeline(d: Path) -> Iterator[dict[str, Any]]:
 def _timeline(d: Path) -> Iterator[dict[str, Any]]:
     pending: dict[str, Any] | None = None
     known = _known_calls(d)
+    image_offset = 0
     for ev in journal(d):
         kind = ev.get("kind")
         if kind in ("user", "interrupt", "assistant", "rewind") and pending:   # a tool call that never got a result
@@ -112,11 +113,13 @@ def _timeline(d: Path) -> Iterator[dict[str, Any]]:
             pending = None
         if kind == "user":
             text = str(ev.get("text", ""))
+            images = int(ev.get("images") or 0)
+            first_image, image_offset = image_offset, image_offset + images
             if ev.get("context_only"):
                 yield {"kind": "shared", "text": text}
             else:
                 yield {"kind": "user", "text": user_text(text), "queued": bool(ev.get("queued")),
-                       "images": int(ev.get("images") or 0), "ts": ev.get("ts")}
+                       "images": images, "image_offset": first_image, "ts": ev.get("ts")}
         elif kind == "assistant":
             text = str(ev.get("text", ""))
             whole = known.get("text:" + text) if len(text) == OLD_TEXT_CUT else None

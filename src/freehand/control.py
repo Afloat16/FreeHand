@@ -93,18 +93,14 @@ def history(d: Path) -> list[dict[str, Any]]:
     journal says: how long a turn took is read from it."""
     out: list[dict[str, Any]] = []
     asked = 0
-    # the images sent with each message, stored in order: matched to the messages by when they were sent (a rewound
-    # message keeps its images in the folder, so counting the messages shown would go wrong after a rewind)
-    stored = iter(export.stored_images(d))
-    pictures: dict[Any, list[str]] = {}
-    for ev in export.journal(d):
-        if ev.get("kind") == "user" and int(ev.get("images") or 0):
-            pictures[ev.get("ts")] = [p.name for p in (next(stored, None) for _ in range(int(ev["images"]))) if p]
+    # Original journal positions survive rewinds and do not assume millisecond timestamps are unique.
+    stored = export.stored_images(d)
     for e in export.timeline(d):
         k = e["kind"]
         if k == "user":
+            first = e["image_offset"]
             entry = {"type": "user", "text": e["text"], "queued": bool(e.get("queued")), "images": e.get("images", 0),
-                     "at": e.get("ts"), "pictures": pictures.get(e.get("ts"), [])}
+                     "at": e.get("ts"), "pictures": [p.name for p in stored[first:first + e["images"]]]}
             if not e.get("queued"):
                 entry["n"] = asked               # which of the person's messages this is: what a rewind names
                 asked += 1
