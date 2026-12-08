@@ -315,16 +315,22 @@ class Workbench:
         require(str(folder) in listed and folder.is_dir(), "That folder is not a project of the sidebar.", 404)
         return None, folder, str(folder)
 
-    def idle_folder(self, cwd: Path, terminals: bool = False) -> None:
+    def idle_folder(self, cwd: Path, terminals: bool = False, *, recursive: bool = False) -> None:
+        cwd = cwd.resolve()
+
+        def affected(raw: Any) -> bool:
+            folder = Path(raw).resolve()
+            return folder == cwd or recursive and cwd in folder.parents
+
         if terminals:
-            require(not any(Path(t.cwd) == cwd.resolve() and t.process.poll() is None
+            require(not any(affected(t.cwd) and t.process.poll() is None
                             for t in list(self.terminals.values())),
                     "Close terminals in this working folder before moving or removing it.", 409)
         for c in list(self.hub.controllers.values()):
-            if Path(c.agent.cfg.get("workdir") or c.cwd).resolve() == cwd.resolve():
+            if affected(c.agent.cfg.get("workdir") or c.cwd):
                 c.idle()
         for record in all_records():
-            if Path(record.get("cwd") or "/").resolve() == cwd.resolve():
+            if affected(record.get("cwd") or "/"):
                 require(not locked(record["path"]), "A session is working in this folder.", 409)
 
     def get(self, action: str, data: dict) -> dict:
@@ -755,8 +761,9 @@ class Workbench:
                 require(any(Path(w["worktree"]).resolve() == target for w in worktrees), "Unknown worktree.")
                 require(target != root, "Cannot remove the current worktree.")
                 require(data.get("confirm") is True, "Confirm removing the clean worktree.")
-                self.idle_folder(target, terminals=True)
-                require(not any(Path(s.get("cwd") or "/").resolve() == target for s in all_records()),
+                self.idle_folder(target, terminals=True, recursive=True)
+                require(not any(folder == target or target in folder.parents for s in all_records()
+                                for folder in [Path(s.get("cwd") or "/").resolve()]),
                         "Move active conversations to Trash before removing their worktree.", 409)
                 out = git(root, "worktree", "remove", "--", str(target))
             elif operation in ("stash", "stash-pop"):
