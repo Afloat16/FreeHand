@@ -689,6 +689,8 @@ def run_interactive(cwd: Path, args: argparse.Namespace, overrides: dict[str, An
         return 2
     from freehand import session, ui
     d = pick_session(cwd, args.resume or None, args.cont) if (args.cont or args.resume is not None) else None
+    if args.resume and d is None:
+        return 2
     resumed = d is not None
     if d is not None and getattr(args, "fork", False):   # --fork: go on in a copy; the session picked stays as it was
         before = d.name
