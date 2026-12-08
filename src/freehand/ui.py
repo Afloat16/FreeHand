@@ -7,6 +7,7 @@ under `⎿`, edits as coloured diffs, and the model's context edits. Interactive
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import difflib
 import hashlib
@@ -1709,8 +1710,8 @@ class Interactive:
                 images.append((label, data))
                 labels.append(f"[Image #{n}] {label} · {size_text(len(data))}")
         found, problems = inputs.find_images(text, self.cwd, int(self.agent.cfg.get("image_max_bytes") or 4_000_000))
-        for path, _ in found:
-            data = path.read_bytes()
+        for path, part in found:
+            data = base64.b64decode(part["image_url"].split(",", 1)[1])
             images.append((path.name, data))
             labels.append(f"{short_path(path)} · {size_text(len(data))}")
         return text, images, labels, problems
