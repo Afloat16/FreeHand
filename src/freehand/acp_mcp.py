@@ -192,6 +192,9 @@ class Slot:
                     def read() -> None:
                         try:
                             while line := proc.stdout.readline(MAX_BYTES + 1):
+                                if len(line) > MAX_BYTES:
+                                    replies.put(mcp.McpError("Session MCP reply exceeds 16 MiB."))
+                                    return
                                 replies.put(line)
                         except (OSError, ValueError):
                             pass
@@ -204,6 +207,8 @@ class Slot:
                 proc.stdin.write((json.dumps(msg) + "\n").encode())
                 proc.stdin.flush()
             raw = self.replies.get(timeout=max(.1, min(float(msg.get("timeout", 120)), 120)))
+            if isinstance(raw, mcp.McpError):
+                raise raw
             result = json.loads(raw)
             if "error" in result:
                 raise mcp.McpError("Session MCP request failed.")
