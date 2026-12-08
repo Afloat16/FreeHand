@@ -3281,6 +3281,11 @@ def run_headless(session_dir: Path, *, console: Console, json_out: Any = None, m
         renderer.close_line()
         agent.interrupted()
         agent.finish("interrupted", "interrupted by the user")
+        if json_out is not None:
+            renderer.emit({"type": "result", "status": "interrupted", "summary": "interrupted by the user",
+                           "session": str(session_dir), "model": agent.cfg.get("model"),
+                           "usage": {k: agent.meta.get(k) for k in ("model_calls", "tool_calls", "input_tokens",
+                                     "cached_tokens", "cache_write_tokens", "output_tokens", "cost_usd")}})
         return 130, ""
     renderer.settle()
     renderer.close_line()
