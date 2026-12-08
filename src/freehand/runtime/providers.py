@@ -615,8 +615,8 @@ def _post(agent: Any, url: str, headers: dict[str, str], body: dict[str, Any], r
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST", headers=headers)
     if not req.has_header("User-agent"):
         req.add_header("User-Agent", agent.user_agent)
-    try:
-        with _SocketTracker(agent) as tracker:
+    with _SocketTracker(agent) as tracker:
+        try:
             with _abortable_opener(tracker).open(req, timeout=response_timeout(agent)) as resp:
                 agent._response_started = True
                 agent._resp = resp
@@ -632,8 +632,11 @@ def _post(agent: Any, url: str, headers: dict[str, str], body: dict[str, Any], r
                     return json.loads(resp.read().decode("utf-8"))
                 finally:
                     agent._resp = None
-    except urllib.error.HTTPError as exc:
-        raise HTTPStatusError(exc.code, exc.read().decode("utf-8", "replace"), _retry_after(exc.headers)) from None
+        except urllib.error.HTTPError as exc:
+            # Error headers can arrive before a body stalls; keep Stop connected to its socket until it is read.
+            with exc:
+                raise HTTPStatusError(exc.code, exc.read().decode("utf-8", "replace"),
+                                      _retry_after(exc.headers)) from None
 
 
 # ----------------------------------------------------------------------------------------------------------------- #
