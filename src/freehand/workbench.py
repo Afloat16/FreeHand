@@ -20,6 +20,9 @@ from freehand import __version__, limits, session, workbench_state
 from freehand.runtime import auth
 from freehand.terminals import Terminal
 
+# A valid cell may occupy most of a preview's 2 MB file budget; csv defaults to just 128 KiB.
+csv.field_size_limit(max(csv.field_size_limit(), 2_000_000))
+
 
 class WorkbenchError(ValueError):
     def __init__(self, message: str, status: int = 400, *, code: str = "workbench") -> None:
