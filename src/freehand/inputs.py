@@ -287,8 +287,10 @@ def stop_shell(proc: Any) -> None:
         os.killpg(proc.pid, signal.SIGTERM)
         proc.wait(2)
     except (OSError, subprocess.TimeoutExpired):
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
+        pass
+    # The group leader can exit on SIGTERM while a descendant ignores it and keeps running.
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass
     proc.wait()
