@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import re
 import secrets
 import threading
 from urllib.parse import quote, unquote, urlsplit
@@ -57,10 +58,15 @@ class PreviewHandler(BaseHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
 
-    def respond(self, status: int, body: bytes, kind: str = "text/plain; charset=utf-8", grant: str = "") -> None:
+    def respond(self, status: int, body: bytes, kind: str = "text/plain; charset=utf-8", grant: str = "",
+                content_range: str = "") -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
+        if status in (200, 206):
+            self.send_header("Accept-Ranges", "bytes")
+        if content_range:
+            self.send_header("Content-Range", content_range)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -94,13 +100,30 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 self.respond(404, b"Preview file not found.")
                 return
             with path.open("rb") as stream:
-                if path.stat().st_size > ASSET_MAX:
+                size = path.stat().st_size
+                if size > ASSET_MAX:
                     self.respond(413, b"This preview asset is too large.")
                     return
-                body = stream.read(ASSET_MAX + 1)
+                selected = re.fullmatch(r"bytes=(\d{0,20})-(\d{0,20})", self.headers.get("Range", "").strip())
+                # No validator is offered: an If-Range request must receive the whole current representation.
+                partial = selected and any(selected.groups()) and not self.headers.get("If-Range")
+                start, end = 0, size - 1
+                if partial:
+                    first, last = selected.groups()
+                    start = int(first) if first else max(0, size - int(last))
+                    end = min(int(last), end) if first and last else end
+                    if start > end:
+                        self.respond(416, b"This range is not available.", content_range=f"bytes */{size}")
+                        return
+                    stream.seek(start)
+                body = stream.read(end - start + 1 if partial else ASSET_MAX + 1)
             if len(body) > ASSET_MAX:
                 self.respond(413, b"This preview asset is too large.")
                 return
-            self.respond(200, body, TYPES[path.suffix.lower()], grant)
+            if partial and not body:                 # a file truncated after stat() cannot describe an empty range
+                self.respond(416, b"This range is not available.", content_range=f"bytes */{path.stat().st_size}")
+                return
+            self.respond(206 if partial else 200, body, TYPES[path.suffix.lower()], grant,
+                         f"bytes {start}-{start + len(body) - 1}/{size}" if partial else "")
         except (OSError, ValueError, RuntimeError):
             self.respond(404, b"Preview file not found.")
