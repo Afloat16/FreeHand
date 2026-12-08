@@ -376,7 +376,8 @@ class Stdio:
         if self.stopped.is_set():
             return
         try:
-            self.queue.put_nowait((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
+            # Replays can fill the queue before the writer gets a scheduling turn, even with a healthy reader.
+            self.queue.put((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"), timeout=.1)
         except queue.Full:
             self.stopped.set()
 
