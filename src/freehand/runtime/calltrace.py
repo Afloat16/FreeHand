@@ -52,6 +52,16 @@ def _sha(text: str | bytes) -> str:
     return hashlib.sha256(text.encode("utf-8") if isinstance(text, str) else text).hexdigest()
 
 
+def _append(path: Path, text: str) -> None:
+    with open(path, "a+b") as f:
+        if f.tell():
+            f.seek(-1, 2)
+            if f.read(1) != b"\n":
+                # A crash can leave a partial record; do not attach the next valid record to it.
+                f.write(b"\n")
+        f.write(text.encode("utf-8") + b"\n")
+
+
 def mark_cache_points(items: list[Any], points: list[int] | None) -> list[Any]:
     """*items* with a prompt-cache breakpoint on the last content block of each item in *points*; the items passed in
     are not changed."""
@@ -70,13 +80,8 @@ class Trace:
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.blobs, self.requests = self.dir / "blobs.jsonl", self.dir / "requests.jsonl"
-        self.seen: set[str] = set()
+        self.seen: set[str] = {rec["h"] for rec in _blobs(self.blobs)}
         self.n, self.last = 0, []                       # the last request's number and item hashes
-        if self.blobs.exists():
-            with open(self.blobs, encoding="utf-8") as f:
-                for line in f:
-                    if line.startswith('{"h":"'):
-                        self.seen.add(line[6:70])
         for rec in _lines(self.requests):
             if rec.get("kind") == "request":
                 self.n, self.last = rec["n"], self.last[:rec["keep"]] + rec["add"]
@@ -85,8 +90,7 @@ class Trace:
         text = _json(value)
         h = _sha(text)
         if h not in self.seen:
-            with open(self.blobs, "a", encoding="utf-8") as f:
-                f.write(f'{{"h":"{h}","v":{text}}}\n')
+            _append(self.blobs, f'{{"h":"{h}","v":{text}}}')
             self.seen.add(h)
         return h
 
@@ -125,14 +129,13 @@ class Trace:
                      "after": after})
 
     def _write(self, rec: dict[str, Any]) -> None:
-        with open(self.requests, "a", encoding="utf-8") as f:
-            f.write(_json(rec) + "\n")
+        _append(self.requests, _json(rec))
 
 
 # ---- reading ---------------------------------------------------------------------------------------------------- #
 def _lines(path: Path) -> Iterator[dict[str, Any]]:
     try:
-        f = open(path, encoding="utf-8")
+        f = open(path, encoding="utf-8", errors="replace")
     except FileNotFoundError:
         return
     with f:
@@ -143,12 +146,18 @@ def _lines(path: Path) -> Iterator[dict[str, Any]]:
                 continue
 
 
+def _blobs(path: Path) -> Iterator[dict[str, Any]]:
+    for rec in _lines(path):
+        if isinstance(rec, dict) and isinstance(rec.get("h"), str) and "v" in rec:
+            yield rec
+
+
 class Reader:
     """Rebuilds what a run's model calls sent and received, and what its context edits did, from its trace dir."""
 
     def __init__(self, directory: Path) -> None:
         d = Path(directory)
-        self.blobs = {rec["h"]: rec["v"] for rec in _lines(d / "blobs.jsonl")}
+        self.blobs = {rec["h"]: rec["v"] for rec in _blobs(d / "blobs.jsonl")}
         self.requests: dict[int, dict[str, Any]] = {}
         self.responses: dict[int, list[dict[str, Any]]] = {}
         self.edits: list[dict[str, Any]] = []
