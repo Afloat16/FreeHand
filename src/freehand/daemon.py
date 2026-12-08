@@ -20,11 +20,17 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+try:
+    import fcntl
+except ImportError:
+    fcntl = None  # type: ignore[assignment]
+
 from freehand.runtime import auth
 
 # a server with nothing running and no page open this long ends (FREEHAND_WEB_IDLE_S: for tests)
 IDLE_S = float(os.environ.get("FREEHAND_WEB_IDLE_S") or 600)
 START_TIMEOUT_S = 45.0
+_start_lock = threading.Lock()
 
 
 def state_path() -> Path:
@@ -76,6 +82,21 @@ def ping(state: dict[str, Any]) -> dict[str, Any] | None:
 def ensure(cwd: Path) -> dict[str, Any]:
     """The address of a background server of this build, started when there is none. {"url", "version", "reused",
     "stale"}: stale when an older build is kept because something is running in it."""
+    # The lease covers discovery and replacement too: another launcher must see the server just started.
+    with _start_lock:
+        root = auth.home()
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (root / "web-start.lock").open("a") as lease:
+            if fcntl:
+                fcntl.flock(lease, fcntl.LOCK_EX)
+            try:
+                return _ensure(cwd)
+            finally:
+                if fcntl:
+                    fcntl.flock(lease, fcntl.LOCK_UN)
+
+
+def _ensure(cwd: Path) -> dict[str, Any]:
     from freehand import __version__
     build = build_id()
     state = read_state()
