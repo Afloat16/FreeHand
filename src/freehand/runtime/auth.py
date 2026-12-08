@@ -137,15 +137,16 @@ class Store:
     def host_id(self) -> str:
         """Opaque, stable, per-install ID (urn:uuid form), created once before the first sign-in."""
         path = self.root / "host_id"
-        try:
-            value = path.read_text(encoding="utf-8").strip()
-            if value.startswith("urn:uuid:"):
-                return value
-        except FileNotFoundError:
-            pass
-        value = f"urn:uuid:{uuid.uuid4()}"
-        self._write_private(path, value + "\n")
-        return value
+        with self._locked():
+            try:
+                value = path.read_text(encoding="utf-8").strip()
+                if value.startswith("urn:uuid:"):
+                    return value
+            except FileNotFoundError:
+                pass
+            value = f"urn:uuid:{uuid.uuid4()}"
+            self._write_private(path, value + "\n")
+            return value
 
     def active(self) -> dict[str, Any] | None:
         data = self.load()
