@@ -762,8 +762,10 @@ def _move_to_trash(d: Path) -> Path:
     import shutil
     target = auth.home() / "trash" / d.name
     target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
-        target = target.with_name(f"{d.name}-{int(time.time())}")
+    suffix = int(time.time())
+    while target.exists() or target.is_symlink():
+        target = target.with_name(f"{d.name}-{suffix}")
+        suffix += 1
     # Write the timestamp before the session becomes visible to gc.
     (d / TRASHED_AT).touch()
     shutil.move(str(d), str(target))
