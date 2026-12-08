@@ -768,7 +768,7 @@ class Controller:
         """messages.json, as the terminal interface keeps it: what a rewind and an undo go back to."""
         session._atomic_write_json(self.dir / "messages.json", records)
 
-    def interrupt(self) -> None:
+    def interrupt(self, *, all_activity: bool = False) -> None:
         with self.lock:
             shell = None if self.shell_proc is None else list(self.shell_proc)
             if self.shell_cancel is not None:
@@ -776,7 +776,8 @@ class Controller:
         if shell is not None:
             if shell:
                 inputs.stop_shell(shell[0])
-            return
+            if not all_activity:
+                return
         with self.lock:
             if not self.busy:
                 return

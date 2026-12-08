@@ -1237,6 +1237,7 @@ def make_server(cwd: Path, port: int = 0) -> tuple[ThreadingHTTPServer, Hub]:
         for controller in list(hub.controllers.values()):
             controller.closed = True
             controller.suggestions.cancel()
+            controller.interrupt(all_activity=True)
         hub.workbench.close()
         hub.html_previews.close()
         close()

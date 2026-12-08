@@ -961,7 +961,7 @@ def cmd_web(args: argparse.Namespace) -> int:
         pass
     finally:
         for c in list(hub.controllers.values()):     # stop what is running so every transcript is left closed
-            c.interrupt()
+            c.interrupt(all_activity=True)
         for c in list(hub.controllers.values()):
             if c.worker:
                 c.worker.join(15)
