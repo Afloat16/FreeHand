@@ -171,7 +171,7 @@ class Snapshots:
                 nested.append(path)
                 continue
             try:
-                if path and (self.workdir / path).stat().st_size > MAX_FILE_BYTES:
+                if path and (self.workdir / path).lstat().st_size > MAX_FILE_BYTES:
                     big.append(path)
             except OSError:
                 continue
