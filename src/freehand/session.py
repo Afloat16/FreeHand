@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import platform
 import re
@@ -419,8 +420,13 @@ def credentials_problem(cfg: dict[str, Any]) -> str | None:
 def models_cache() -> dict[str, Any]:
     try:
         data = json.loads((auth.home() / "models.json").read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (FileNotFoundError, ValueError):
+        if not isinstance(data, dict):
+            return {}
+        for key in ("models", "efforts"):
+            if key in data and not isinstance(data[key], dict):
+                data.pop(key)
+        return data
+    except (OSError, ValueError):
         return {}
 
 
@@ -506,7 +512,11 @@ def sync_catalog(url: str | None = None, timeout: float = 15.0) -> int:
 
 
 def models_stale() -> bool:
-    return time.time() - float(models_cache().get("fetched") or 0) > MODELS_TTL_S
+    try:
+        age = time.time() - float(models_cache().get("fetched") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return True
+    return not math.isfinite(age) or age < 0 or age > MODELS_TTL_S
 
 
 def context_window(model: str, *, cache: dict[str, Any] | None = None) -> int | None:
