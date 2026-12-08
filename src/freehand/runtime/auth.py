@@ -278,14 +278,15 @@ class _Callback:
                     self._page(400, "This sign-in link does not match the pending Freehand sign-in.")
                     return
                 if q.get("error"):
-                    self._page(400, "ChatGPT was not connected. You can close this window.")
+                    status, message = 400, "ChatGPT was not connected. You can close this window."
                 elif not q.get("code"):
-                    self._page(400, "The callback did not contain an authorization code.")
+                    status, message = 400, "The callback did not contain an authorization code."
                     q = {"error": "missing_code"}
                 else:
-                    self._page(200, "Signed in. You can close this window and return to the terminal.")
+                    status, message = 200, "Signed in. You can close this window and return to the terminal."
                 cb.result = q
                 cb.done.set()
+                self._page(status, message)
 
         try:
             self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
