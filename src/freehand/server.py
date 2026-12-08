@@ -696,11 +696,20 @@ class Hub:
     def pictures(self, c: Controller, names: Any) -> list[tuple[str, bytes]]:
         """Images kept with the session, by name, to send again (a message tried again or edited)."""
         found = []
-        for name in (names if isinstance(names, list) else [])[:IMAGES_MAX]:
+        names = names if isinstance(names, list) else []
+        if len(names) > IMAGES_MAX:
+            raise ApiError(413, f"A message can contain at most {IMAGES_MAX} images.")
+        for name in names:
             path = c.dir / "images" / str(name)
             if not PICTURE.fullmatch(str(name)) or not path.is_file():
                 raise ApiError(404, "An image of that message is no longer there.")
-            found.append((str(name), path.read_bytes()))
+            with path.open("rb") as stream:
+                raw = stream.read(IMAGE_MAX + 1)
+            if len(raw) > IMAGE_MAX:
+                raise ApiError(413, f"{name} is larger than 4 MB.")
+            if not providers.image_mime(raw):
+                raise ApiError(400, f"{name} is no longer a supported image.")
+            found.append((str(name), raw))
         return found
 
     def create(self, cwd: Path | None, worktree: Any = None) -> Controller:
@@ -1155,20 +1164,29 @@ class Handler(BaseHTTPRequestHandler):
                 return {"ok": True}
             if action == "message":
                 images = []
-                for img in (data.get("images") or [])[:IMAGES_MAX]:
+                uploaded = data.get("images") or []
+                if not isinstance(uploaded, list):
+                    raise ApiError(400, "Images must be a list.")
+                if len(uploaded) > IMAGES_MAX:
+                    raise ApiError(413, f"A message can contain at most {IMAGES_MAX} images.")
+                for img in uploaded:
                     try:
                         raw = base64.b64decode(str(img.get("data") or ""), validate=True)
                     except (binascii.Error, ValueError, AttributeError):
                         raise ApiError(400, "An image could not be read.") from None
                     if len(raw) > IMAGE_MAX:
                         raise ApiError(413, f"{img.get('name') or 'An image'} is larger than 4 MB.")
+                    if not providers.image_mime(raw):
+                        raise ApiError(400, f"{img.get('name') or 'An image'} is not a supported image.")
                     images.append((str(img.get("name") or "image"), raw))
                 images += hub.pictures(c, data.get("pictures"))       # kept with the session: sent once more
+                if len(images) > IMAGES_MAX:
+                    raise ApiError(413, f"A message can contain at most {IMAGES_MAX} images.")
                 mode = data.get("mode", "steer")
                 if mode not in ("steer", "queue"):
                     raise ApiError(400, "Message mode must be steer or queue.")
                 return {"result": c.send(hub.expand(c, str(data.get("text") or "")),
-                                         images[:IMAGES_MAX], mode=mode)}
+                                         images, mode=mode)}
             if action == "shell":
                 return c.shell(str(data.get("command") or ""), share=data.get("share") is not False)
             if action == "revert-files":
