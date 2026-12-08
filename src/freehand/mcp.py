@@ -334,11 +334,14 @@ def serve_daemon(name: str, spec: dict[str, Any], idle_s: float = DAEMON_IDLE_S)
                 with conn:
                     conn.settimeout(TIMEOUT_S)
                     buf = b""
-                    while not buf.endswith(b"\n"):
-                        chunk = conn.recv(65536)
-                        if not chunk:
-                            break
-                        buf += chunk
+                    try:
+                        while not buf.endswith(b"\n"):
+                            chunk = conn.recv(65536)
+                            if not chunk:
+                                break
+                            buf += chunk
+                    except OSError:
+                        continue                        # one stalled caller must not end the shared MCP process
                     try:
                         req = json.loads(buf.decode("utf-8", "replace") or "{}")
                         op = req.get("op")
