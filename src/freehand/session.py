@@ -702,8 +702,10 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     if items is None:
         items = _transcript_items(d)
     src = info(d)
+    worktree = ({**src["worktree"], "project": project_path(src)}
+                if isinstance(src.get("worktree"), dict) and project_path(src) is not None else None)
     new = create(Path(src.get("cwd") or Path.cwd()), interactive=bool(src.get("interactive", True)),
-                 project=project_path(src) is not None)
+                 project=project_path(src) is not None, worktree=worktree)
     for name in ("config.json", "prompt.md", "snapshots.json"):
         if (d / name).exists():
             shutil.copy2(d / name, new / name)
