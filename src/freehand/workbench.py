@@ -199,13 +199,16 @@ def save_scripts(project: str, items: Any) -> list[dict]:
         require(name and command and len(name) <= 60 and len(command) <= 4000 and "\n" not in command,
                 "Each script needs a name (up to 60 characters) and one command line.")
         clean.append({"name": name, "command": command, "setup": bool(item.get("setup"))})
-    saved = session.load_settings().get("project_scripts")
-    saved = dict(saved) if isinstance(saved, dict) else {}
-    if clean:
-        saved[project] = clean
-    else:
-        saved.pop(project, None)
-    session.save_setting("project_scripts", saved)
+    with session._settings_lock():
+        settings = session.read_settings()
+        saved = settings.get("project_scripts")
+        saved = dict(saved) if isinstance(saved, dict) else {}
+        if clean:
+            saved[project] = clean
+        else:
+            saved.pop(project, None)
+        settings["project_scripts"] = saved
+        session.write_settings(settings)
     return clean
 
 
