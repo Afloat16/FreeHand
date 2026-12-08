@@ -159,10 +159,11 @@ class ProjectHistory(FileHistory):
 
     def store_string(self, string: str) -> None:
         import datetime
+        entry = f"\n# {datetime.datetime.now()} · {self.cwd}\n"
+        entry += "".join(f"+{line}\n" for line in string.split("\n"))
+        # A single append keeps another terminal's header out of the middle of this message.
         with open(self.filename, "ab") as f:
-            f.write(f"\n# {datetime.datetime.now()} · {self.cwd}\n".encode("utf-8", errors="replace"))
-            for line in string.split("\n"):
-                f.write(f"+{line}\n".encode("utf-8", errors="replace"))
+            f.write(entry.encode("utf-8", errors="replace"))
 
 
 class InputCompleter(Completer):
