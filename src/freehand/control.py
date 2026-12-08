@@ -1069,7 +1069,10 @@ class Controller:
             raise ApiError(404, "No such image here.")
         if path.stat().st_size > self.IMAGE_FILE_MAX:
             raise ApiError(413, "The image is too large to show.")
-        data = path.read_bytes()
+        with path.open("rb") as image:
+            data = image.read(self.IMAGE_FILE_MAX + 1)
+        if len(data) > self.IMAGE_FILE_MAX:
+            raise ApiError(413, "The image is too large to show.")
         kind = image_mime(data)
         if not kind:
             raise ApiError(404, "That is not an image.")
