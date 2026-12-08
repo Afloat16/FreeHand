@@ -120,7 +120,10 @@ def build_efforts(catalog: dict[str, Any]) -> dict[str, dict[str, str]]:
         if not isinstance(models, dict):
             continue
         api = provider.get("api")
-        host = urllib.parse.urlparse(api).hostname if isinstance(api, str) else None
+        try:
+            host = urllib.parse.urlparse(api).hostname if isinstance(api, str) else None
+        except ValueError:
+            continue
         service = result.setdefault(host or str(name), {})
         for model, info in models.items():
             levels = effort_levels(info.get("reasoning_options")) if isinstance(info, dict) else None
@@ -133,7 +136,10 @@ def build_efforts(catalog: dict[str, Any]) -> dict[str, dict[str, str]]:
 
 def efforts(tables: list[dict[str, dict[str, str]]], api_base: Any, model: str) -> list[str] | None:
     """The levels the service at *api_base* publishes for *model*: [] when they cannot be set, None when unknown."""
-    host = (urllib.parse.urlparse(str(api_base or "")).hostname or "").lower()
+    try:
+        host = (urllib.parse.urlparse(str(api_base or "")).hostname or "").lower()
+    except ValueError:
+        return None
     if not host or not model:
         return None
     services = [name for suffix, name in HOST_PROVIDERS if host == suffix or host.endswith("." + suffix)] + [host]
