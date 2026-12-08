@@ -1060,6 +1060,7 @@ class Agent:
         except FileNotFoundError:
             return False
         self.load_state()
+        self.trace = _trace.Trace(_trace.trace_dir(self.h))
         self.context_est = None
         return True
 
@@ -1607,6 +1608,7 @@ class Agent:
 
     def start(self) -> bool:
         """Load state, config and prompt. Returns whether an earlier run of this session was resumed."""
+        self.trace = _trace.Trace(_trace.trace_dir(self.h))
         resumed = self.load_state()
         self.load_config()
         previous = getattr(self, "provider", None)
