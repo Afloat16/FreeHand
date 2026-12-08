@@ -680,9 +680,10 @@ class Workbench:
                 elif operation == "unstage":
                     try:
                         git(root, "rev-parse", "--verify", "HEAD")
-                        out = git(root, "restore", "--staged", "--", *paths)
                     except WorkbenchError:
-                        out = git(root, "rm", "--cached", "--", *paths)
+                        out = git(root, "rm", "--cached", "--force", "--", *paths)
+                    else:
+                        out = git(root, "restore", "--staged", "--", *paths)
                 else:
                     require(data.get("confirm") is True, "Confirm discarding these unstaged changes.")
                     out = git(root, "restore", "--worktree", "--", *paths)
