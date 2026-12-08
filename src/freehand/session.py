@@ -690,6 +690,30 @@ def find(prefix: str) -> Path | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def _copy_fork_log(source: Path, target: Path) -> None:
+    import shutil
+
+    old, new = source / "log", target / "log"
+    new.mkdir(exist_ok=True)
+    if (old / "outputs").is_dir():
+        shutil.copytree(old / "outputs", new / "outputs")
+    if not (old / "journal.jsonl").exists():
+        return
+    with open(old / "journal.jsonl", "rb") as incoming, open(new / "journal.jsonl", "wb") as outgoing:
+        for raw in incoming:
+            try:
+                event = json.loads(raw)
+                if (isinstance(event, dict) and event.get("kind") == "tool_result"
+                        and isinstance(event.get("output"), str)):
+                    relative = Path(event["output"]).relative_to(old / "outputs")
+                    # The source session can be trashed or deleted independently of its branch.
+                    event["output"] = str(new / "outputs" / relative)
+                    raw = (json.dumps(event) + "\n").encode("utf-8")
+            except ValueError:
+                pass
+            outgoing.write(raw)
+
+
 def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict[str, Any]] | None = None,
          rewind_users: int | None = None) -> Path:
     """A new session in *d*'s folder holding its conversation: the transcript (or *items*, the part of it kept),
@@ -710,9 +734,7 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     for name in ("images", "snapshots.git"):
         if (d / name).is_dir():
             shutil.copytree(d / name, new / name)
-    (new / "log").mkdir(exist_ok=True)
-    if (d / "log" / "journal.jsonl").exists():
-        shutil.copy2(d / "log" / "journal.jsonl", new / "log" / "journal.jsonl")
+    _copy_fork_log(d, new)
     meta = {}
     try:
         meta = json.loads((d / ".state" / "meta.json").read_text(encoding="utf-8"))
