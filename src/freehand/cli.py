@@ -730,8 +730,13 @@ def cmd_sessions(args: argparse.Namespace) -> int:
             return 1
         import shutil
         from freehand.runtime import calltrace
-        shutil.rmtree(d)
-        shutil.rmtree(calltrace.trace_dir(d), ignore_errors=True)
+        try:
+            with session._mutation_lock(d):
+                shutil.rmtree(d)
+                shutil.rmtree(calltrace.trace_dir(d), ignore_errors=True)
+        except RuntimeError as exc:
+            print(f"Cannot delete {d.name}: {exc}", file=sys.stderr)
+            return 1
         print(f"Deleted {d.name}")
         return 0
     rows = session.all_sessions()
