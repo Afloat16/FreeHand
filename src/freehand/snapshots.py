@@ -286,7 +286,8 @@ class Snapshots:
         """path -> (mode, object id) in *commit*, for those of *paths* it has."""
         wanted, found = set(paths), {}
         for i in range(0, len(paths), 200):
-            for row in self._git("ls-tree", "-r", "-z", "--full-tree", commit, "--", *paths[i:i + 200]).split("\0"):
+            for row in self._git("--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", commit,
+                                 "--", *paths[i:i + 200]).split("\0"):
                 meta, _, path = row.partition("\t")
                 if path in wanted:
                     mode, _, oid = meta.split(" ")
@@ -335,7 +336,7 @@ class Snapshots:
              paths: list[str] | None = None) -> dict[str, Any]:
         """What changed between *commit* and *to* (the files now when None): each file with its status and line
         counts, and the unified diff (cut at *max_chars*). *path* narrows it to a file or a folder."""
-        spec = ["--", path] if path else ["--", *(f":(literal){p}" for p in paths)] if paths else []
+        spec = ["--", f":(literal){path}"] if path else ["--", *(f":(literal){p}" for p in paths)] if paths else []
         with self._locked():
             to = to or self._commit("now")
             status = dict(reversed(pair) for pair in self._pairs(
@@ -436,7 +437,7 @@ class Snapshots:
                 by_source.setdefault(source, []).append(path)
         for source, paths in by_source.items():
             for i in range(0, len(paths), 200):
-                self._git("checkout", source, "--", *paths[i:i + 200])
+                self._git("checkout", source, "--", *(f":(literal){p}" for p in paths[i:i + 200]))
         # The files as they were, should the person want back what the overwrite replaced.
         self.overwritten = (now, conflicts) if conflicts else None
         return changes
@@ -519,7 +520,7 @@ class Snapshots:
                 self._clear_dir(path)
                 to_checkout.append(path)
         for i in range(0, len(to_checkout), 200):
-            self._git("checkout", commit, "--", *to_checkout[i:i + 200])
+            self._git("checkout", commit, "--", *(f":(literal){p}" for p in to_checkout[i:i + 200]))
         return changes
 
 
