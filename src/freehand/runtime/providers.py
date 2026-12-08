@@ -1031,6 +1031,8 @@ class Chat:
             if chunk.get("usage"):
                 usage = chunk["usage"]
             for choice in chunk.get("choices") or []:
+                if choice.get("index", 0) != 0:
+                    continue
                 delta = choice.get("delta") or {}
                 refused = refused or bool(delta.get("refusal"))
                 if delta.get("reasoning_details"):
