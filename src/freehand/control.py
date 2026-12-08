@@ -1059,9 +1059,11 @@ class Controller:
         import tempfile
         from freehand import workbench
         from freehand.runtime.agent import image_mime
-        from freehand.server import ApiError
+        from freehand.server import ApiError, linked_file
         workdir = Path(self.agent.cfg.get("workdir") or self.cwd).expanduser().resolve()
-        path = Path(raw.removeprefix("file://")).expanduser()
+        if raw.lower().startswith("file:"):
+            raw = str(linked_file(self, raw))
+        path = Path(raw).expanduser()
         path = (path if path.is_absolute() else workdir / path).resolve()
         roots = {workdir.resolve(), self.dir.resolve(), Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
         if (not path.is_file() or (not any(path == r or r in path.parents for r in roots)
