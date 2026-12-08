@@ -35,6 +35,7 @@ CODEX_LOGIN = "codex login"
 
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _lock = threading.Lock()
+_read_locks: dict[str, Any] = {}
 
 
 def find_codex() -> str | None:
@@ -179,12 +180,15 @@ def read(service: str, fresh: bool = False) -> dict[str, Any] | None:
     reader = READERS.get(service)
     if reader is None:
         return None
-    now = time.time()
     with _lock:
-        hit = _cache.get(service)
-        if hit and not fresh and now - hit[0] < CACHE_S:
-            return hit[1]
-    value = {**reader(), "checked": now}
-    with _lock:
-        _cache[service] = (now, value)
+        read_lock = _read_locks.setdefault(service, threading.Lock())
+    with read_lock:
+        now = time.time()
+        with _lock:
+            hit = _cache.get(service)
+            if hit and not fresh and now - hit[0] < CACHE_S:
+                return hit[1]
+        value = {**reader(), "checked": now}
+        with _lock:
+            _cache[service] = (now, value)
     return value
