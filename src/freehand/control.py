@@ -1037,6 +1037,8 @@ class Controller:
                 f.write(json.dumps({"ts": round(time.time(), 3), "turn": self.agent.meta.get("turn", 0),
                                     "kind": "rewind", "users": n + 1}) + "\n")
         session._atomic_write_json(d / "messages.json", kept)
+        if n + 1 < len(shown):
+            session._keep_checkpoints(d, kept)
         (d / ".state").mkdir(exist_ok=True)
         meta = {**self.agent.meta, "status": "idle", "finish_summary": None}
         session._atomic_write_json(d / ".state" / "meta.json", meta)

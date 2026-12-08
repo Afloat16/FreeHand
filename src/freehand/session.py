@@ -690,6 +690,16 @@ def find(prefix: str) -> Path | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def _keep_checkpoints(d: Path, messages: list[dict[str, Any]]) -> None:
+    """A historical branch owns only the checkpoints of the conversation it retained."""
+    path = d / "snapshots.json"
+    if not path.exists():
+        return
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    commits = {record.get("commit") for record in messages}
+    _atomic_write_json(path, [entry for entry in entries if entry.get("commit") in commits])
+
+
 def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict[str, Any]] | None = None,
          rewind_users: int | None = None) -> Path:
     """A new session in *d*'s folder holding its conversation: the transcript (or *items*, the part of it kept),
@@ -728,6 +738,8 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
         except (FileNotFoundError, ValueError):
             messages = []
     _atomic_write_json(new / "messages.json", messages)
+    if rewind_users is not None:
+        _keep_checkpoints(new, messages)
     (new / ".state").mkdir(exist_ok=True)
     meta = {**meta, "status": "idle", "finish_summary": None}
     _atomic_write_json(new / ".state" / "meta.json", meta)
