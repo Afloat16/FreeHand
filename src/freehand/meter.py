@@ -277,6 +277,7 @@ def stage(slam: Slam, width: int, p: dict[str, str], origin: tuple[int, int], no
         u = ease((g - TRAVEL - WAIT - END - HOLD) / TRAVEL)
         pct = slam.b
         x, n = round(tx + (origin[0] - tx) * u), max(4, round(tn + (origin[1] - tn) * u))
+    n = min(n, max(0, width - 6))                   # a resize can shrink the stage below its saved footer width
     x = max(0, min(x, width - n - 6))
 
     if f >= HIT:                                          # the result line, the diamond flashing white as it lands
