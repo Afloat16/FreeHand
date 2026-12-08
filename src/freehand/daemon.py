@@ -51,7 +51,8 @@ def build_id() -> str:
 def read_state() -> dict[str, Any] | None:
     try:
         state = json.loads(state_path().read_text(encoding="utf-8"))
-        return state if isinstance(state, dict) and state.get("url") and state.get("token") else None
+        return state if (isinstance(state, dict)
+                         and all(isinstance(state.get(key), str) and state[key] for key in ("url", "token"))) else None
     except (FileNotFoundError, ValueError):
         return None
 
@@ -68,7 +69,8 @@ def _call(state: dict[str, Any], path: str, body: dict[str, Any] | None = None, 
 def ping(state: dict[str, Any]) -> dict[str, Any] | None:
     """The running server's answer (its build, whether it works), or None when nothing answers there."""
     try:
-        return _call(state, "/api/ping")
+        answer = _call(state, "/api/ping")
+        return answer if isinstance(answer, dict) else None
     except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException):
         return None
 
