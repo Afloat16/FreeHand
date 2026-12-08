@@ -1,0 +1,81 @@
+name: Validate FreeHand independent contributions
+
+on:
+  push:
+    branches: [validate/batch2-freehand-core-20261208]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  core:
+    name: ${{ matrix.slug }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include: [{"slug":"trash-collisions","source":"006b660ff97fed4015249e8d84a46d0a5f40c5c1","tree":"445510120796b109b9767b6f39657d4d8be672e0","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/server.py","src/freehand/session.py","tests/test_trash_collisions.py"],"runtime":false},{"slug":"project-script-transactions","source":"b32968042bbd0a50892da4b0ad07a939b5f11cb6","tree":"65ff800135fcca774b1b7aacf6d0dbdd8950be88","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/workbench.py","tests/test_project_script_transactions.py"],"runtime":false},{"slug":"file-explorer-loops","source":"57f87efc554b67751e0d1a09fca0b009dad93a29","tree":"d09c11a0aae446d9b0a663428a4524b29dda2a2e","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/workbench.py","tests/test_file_explorer_loops.py"],"runtime":false},{"slug":"unborn-unstage","source":"d6e6dc856545e909525d991fc0925abd4118a4da","tree":"ead65cec6eaa4609369a107bf3916728ed05432e","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/workbench.py","tests/test_unborn_unstage.py"],"runtime":false},{"slug":"csv-large-fields","source":"9de018fe4a450bb077b339acc225f3657f3c8f3e","tree":"4843aa91e5b6bc07cfe3e46a03f699d7e6f30da4","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/workbench.py","tests/test_csv_large_fields.py"],"runtime":false},{"slug":"image-attachment-snapshot","source":"f0bd0fc09cac32ce0733bfbdaf02dbde7b37ef2c","tree":"5ca1cc12e2ef7e9d426248ceaddf4b29e3a1d04b","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/inputs.py","src/freehand/ui.py","tests/test_image_attachment_snapshot.py"],"runtime":false},{"slug":"stored-image-index","source":"552cb129ed0efa4a0404ee82ffa8798feefcfb5b","tree":"dcd7fa3678f0baa7be52413cc5d71b130f461f84","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/export.py","src/freehand/server.py","tests/test_stored_image_index.py"],"runtime":false},{"slug":"message-image-validation","source":"38087f83d6b23b7693b0c07f6d9f05554b63f420","tree":"c45108c5df62ee899c9f31871db22c20fe8514fd","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/server.py","tests/test_message_image_validation.py"],"runtime":false},{"slug":"limits-refresh-sharing","source":"b0f7ffe1608b7041de33218b70b89199860da30b","tree":"56c33cbd2236e6c2e258f2231a1762b2bb9ef862","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/limits.py","tests/test_limits_refresh_sharing.py"],"runtime":false},{"slug":"branch-snapshot-boundary","source":"05f65e2f0a94ba5efb5b5cb75ce7f6b53878a66b","tree":"539aaec908eee209e84b4d9b8f6a62741041765e","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/control.py","src/freehand/session.py","tests/test_branch_snapshot_boundary.py"],"runtime":false},{"slug":"model-cache-shapes","source":"26464229549a6633f21fcb9696e84a8adef28f39","tree":"cb93808a0021f25f1af0aa95f6c18f627178cb62","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/session.py","tests/test_model_cache_shapes.py"],"runtime":false},{"slug":"usage-seen-recovery","source":"5e9c7478135b447679ec6c8c6e0fb828a2d9fb26","tree":"e68dce7d4207e579b446aede2754125787ffffa4","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/workbench.py","tests/test_usage_seen_recovery.py"],"runtime":false},{"slug":"git-web-port","source":"658bcfde19c89226f5f3c03cb84d8b586b081f83","tree":"77d5c9a336554a05cc32480eb6cf0b9d10ecedde","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/gitflow.py","tests/test_git_web_port.py"],"runtime":false},{"slug":"cli-delete-lock","source":"f57ccfc63c8b44c5b2b324dfdba33c15efa920fb","tree":"8da6318dbc3d2ec3f0d61270416ee9f5e7c1cf48","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/cli.py","src/freehand/session.py","tests/test_cli_delete_lock.py"],"runtime":false},{"slug":"headless-interrupt-result","source":"f1a89afe86d27e97678dfab883de085847f49e1b","tree":"996c63f0776335a0e28c3695782d373184be33ea","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/ui.py","tests/test_headless_interrupt_result.py"],"runtime":false},{"slug":"explicit-resume-failure","source":"c1fa8242e48fc5b6037e3dec8de25c99ff860e13","tree":"a117c0070174f8bd07955e309bd46a5ffb1a1181","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/cli.py","tests/test_explicit_resume_failure.py"],"runtime":false},{"slug":"reply-image-uri","source":"71a45302bf99604274add2148e549e91254af423","tree":"a40773bbd8a45a3441748e7493b2b36ed48cf699","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/control.py","tests/test_reply_image_uri.py"],"runtime":false},{"slug":"reply-image-read-bound","source":"260664d8dd0e81c51f4da64db9fa6581411a95fc","tree":"9bc8bac79f1e3990c766d6555b6f7b8096db82ba","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/control.py","tests/test_reply_image_read_bound.py"],"runtime":false},{"slug":"bash-output-read-bound","source":"c5093c67fb3a456346e54721496596af564e65ab","tree":"788974b8ee43a17e55fc3e18a5a19df4620f6b2e","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/runtime/agent.py","tests/test_bash_output_read_bound.py"],"runtime":true},{"slug":"user-shell-output-memory","source":"c33a2a513113de38d9e84679edd77202988651a7","tree":"c2727c774fac7e347c723778e3d54419ef7d66cd","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/inputs.py","tests/test_user_shell_output_memory.py"],"runtime":false},{"slug":"command-history-records","source":"fd7e447e000862a86c6e67c4610f70d7766ab4c6","tree":"24c2c1f624b4a5e5376d09e4b08ba474e8bd008f","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/inputs.py","tests/test_command_history_records.py"],"runtime":false},{"slug":"shutdown-all-activity","source":"d8249372ffdfd8decfe4c04e1fab49dd3cff4051","tree":"f2d8eefdcd96a95e7c9d91dce35cb0c3429fb4a1","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/cli.py","src/freehand/control.py","src/freehand/daemon.py","src/freehand/server.py","tests/test_shutdown_all_activity.py"],"runtime":false},{"slug":"preserve-pending-merge","source":"bb130dc5e85e073d68fc64f6e1a6bbbee35f5e5e","tree":"e818bc12b0ea048b07937394f774eabb182572e6","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/gitflow.py","tests/test_preserve_pending_merge.py"],"runtime":false},{"slug":"context-animation-resize","source":"fb3271c64ac10d3e877f0920a499c99807a0d4aa","tree":"a253181e3866339e252ce9592eb6e5224b19de17","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/meter.py","tests/test_context_animation_resize.py"],"runtime":false},{"slug":"mcp-stalled-client","source":"490b6ab7d3d0d0a33267fd158e530cc6ecc32024","tree":"d6a5015c998af5a9dce7063d52e0468833dfea21","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/mcp.py","tests/test_mcp_stalled_client.py"],"runtime":false},{"slug":"mcp-force-reap","source":"d2301ff062dc61d7291ab2405cf88e48d2a704d1","tree":"d6e82535d848e5e8bc31419086b55ef084769925","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/mcp.py","tests/test_mcp_force_reap.py"],"runtime":false},{"slug":"auth-host-identity","source":"75cbbcfac3b7d74d4b4000e0aafc861e48e7f8d1","tree":"50810110884da50a87c8996120a6353dfc80a794","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/runtime/auth.py","tests/test_auth_host_identity.py"],"runtime":true},{"slug":"preview-media-ranges","source":"9213058ca1af410e3b217963d652f1243683e5d8","tree":"d278d4b851f7ac3a6779068920ef58e69a87218a","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/html_preview.py","tests/test_preview_media_ranges.py"],"runtime":false},{"slug":"codex-model-usage","source":"ce03a120f555621ad3c786dbd53f038a82bc9a81","tree":"61021eba678023a4d333f5a55936d93b3ffc28ac","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/stats.py","tests/test_codex_model_usage.py"],"runtime":false},{"slug":"history-image-collisions","source":"2be9219c100454be886d6a1ba64c3c967fb4a46e","tree":"130bfb6c7dcd6f96f6c8f12846177d90249af8e0","base":"8606c8c9c2f1475bca9716d1bacd3d20a890a709","files":["src/freehand/control.py","src/freehand/export.py","tests/test_history_image_collisions.py"],"runtime":false}]
+    env:
+      SOURCE_SHA: ${{ matrix.source }}
+      SOURCE_TREE: ${{ matrix.tree }}
+      BASE_SHA: ${{ matrix.base }}
+      EXPECTED_FILES: ${{ toJson(matrix.files) }}
+    steps:
+      - name: Checkout exact contribution
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ matrix.source }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify source and changed file scope
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          git diff --exit-code
+          python - <<'PY'
+          import json, os, subprocess
+          files = subprocess.check_output(['git', 'diff', '--name-only', os.environ['BASE_SHA'], 'HEAD'], text=True).splitlines()
+          assert sorted(files) == sorted(json.loads(os.environ['EXPECTED_FILES']))
+          PY
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+      - name: Install locked repository dependencies
+        run: uv sync --locked --extra dev --python 3.10
+      - name: Run repository lint
+        run: uv run --no-sync pyflakes src tests .github/scripts
+      - name: Run complete core suite in official shards
+        run: |
+          uv run --no-sync python .github/scripts/ci.py parallel --shards 3 -- \
+            uv run --no-sync pytest -q --suite=core --durations=20 \
+            --junitxml=test-results/core-shard-{shard}.xml -o faulthandler_timeout=120 \
+            2>&1 | tee "$RUNNER_TEMP/core-tests.log"
+      - name: Check standard-library runtime on Python 3.9
+        if: matrix.runtime
+        run: |
+          uv run --no-project --python 3.9 python -I -c "import sys; sys.path.insert(0, 'src/freehand/runtime'); import agent, providers, auth, shellenv, wsclient, calltrace; print('runtime imports on', sys.version.split()[0])"
+      - name: Verify source remained unchanged
+        if: always()
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          git diff --exit-code
+          git diff --cached --exit-code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: freehand-${{ matrix.slug }}-core
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            test-results/
+            ${{ runner.temp }}/core-tests.log
