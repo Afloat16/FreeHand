@@ -1,9 +1,9 @@
 """Token use over a period: Freehand sessions, and for comparison Codex and Claude Code from their local logs.
 
-Codex: ~/.codex/sessions/**/rollout-*.jsonl, the last `token_count` event of each rollout (cumulative usage; input
-includes cached). Claude Code: ~/.claude/projects/*/*.jsonl, assistant entries' `message.usage`, deduplicated by
-message ID and request ID (input excludes cache reads and writes, which are added here). Costs are estimates at API
-prices from the runtime's price table; models without a price are counted but not priced.
+Codex: ~/.codex/sessions/**/rollout-*.jsonl, increments of cumulative `token_count` counters attributed to the model
+in use (input includes cached). Claude Code: ~/.claude/projects/*/*.jsonl, assistant entries' `message.usage`,
+deduplicated by message ID and request ID (input excludes cache reads and writes, which are added here).
+Costs are estimates at API prices from the runtime's price table; models without a price are counted but not priced.
 """
 from __future__ import annotations
 
@@ -86,18 +86,27 @@ def codex(since: float, by: dict[str, Totals], root: Path | None = None) -> None
     for path in root.glob("**/rollout-*.jsonl") if root.is_dir() else []:
         if path.stat().st_mtime < since:
             continue
-        model, total, calls = None, None, 0
+        model = None
+        previous = [0, 0, 0, 0]
+        usage: dict[str | None, list[int]] = {}
         for ev in _lines(path):
             payload = ev.get("payload") or {}
             if ev.get("type") == "turn_context" and payload.get("model"):
-                model = payload["model"]
+                model = str(payload["model"])
             elif ev.get("type") == "event_msg" and payload.get("type") == "token_count" and payload.get("info"):
-                calls += 1
-                total = payload["info"].get("total_token_usage") or total
-        if total:
+                total = payload["info"].get("total_token_usage")
+                if not total:
+                    continue
+                current = [int(total.get(key) or 0) for key in
+                           ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")]
+                counts = usage.setdefault(model, [0, 0, 0, 0, 0])
+                counts[0] += 1
+                for i, (new, old) in enumerate(zip(current, previous), 1):
+                    counts[i] += max(0, new - old)
+                previous = current
+        for model, (calls, inp, cached, written, out) in usage.items():
             by.setdefault(f"Codex|{model}", Totals()).add(
-                path.stem, model, calls, int(total.get("input_tokens") or 0), int(total.get("cached_input_tokens") or 0),
-                int(total.get("cache_write_input_tokens") or 0), int(total.get("output_tokens") or 0))
+                path.stem, model, calls, inp, cached, written, out)
 
 
 def claude_code(since: float, by: dict[str, Totals], root: Path | None = None) -> None:
