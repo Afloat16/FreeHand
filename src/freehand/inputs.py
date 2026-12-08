@@ -1,6 +1,7 @@
 """What the person types: slash-command and @file completion, image paths in a message, and `!command`."""
 from __future__ import annotations
 
+import codecs
 import os
 import re
 import shutil
@@ -14,7 +15,7 @@ from typing import Any, Iterable
 from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.history import FileHistory
 
-from freehand.runtime.agent import image_part, truncate_middle
+from freehand.runtime.agent import image_part
 from freehand.session import GIT
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build",
@@ -260,18 +261,38 @@ def run_shell(command: str, cwd: Path, max_chars: int = 40000,
     if started:
         started(proc)
     chunks = output if output is not None else []
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    retained, chars, live_bytes = "", 0, 0
+    head = max_chars // 2
     try:
         assert proc.stdout is not None
         while True:
             chunk = proc.stdout.read1(65536)
+            text = decoder.decode(chunk, final=not chunk)
+            chars += len(text)
+            retained += text
+            if max_chars > 0 and len(retained) > max_chars:
+                retained = retained[:head] + retained[-(max_chars - head):]
             if not chunk:
                 break
-            chunks.append(chunk)
+            if output is not None:
+                chunks.append(chunk)
+                live_bytes += len(chunk)
+                # The screen only displays this tail; retaining earlier bytes grows with the whole command.
+                while live_bytes > 200_000:
+                    remove = min(len(chunks[0]), live_bytes - 200_000)
+                    if remove == len(chunks[0]):
+                        del chunks[0]
+                    else:
+                        chunks[0] = chunks[0][remove:]
+                    live_bytes -= remove
         proc.wait()
     except BaseException:                         # Ctrl-C in the terminal: the command goes with it
         stop_shell(proc)
         raise
-    return proc.returncode, truncate_middle(b"".join(chunks).decode("utf-8", "replace"), max_chars, None)
+    if max_chars > 0 and chars > max_chars:
+        retained = retained[:head] + f"\n…[{chars - max_chars} chars truncated]…\n" + retained[head:]
+    return proc.returncode, retained
 
 
 def shown_so_far(chunks: list[bytes], limit: int = 200_000) -> str:
