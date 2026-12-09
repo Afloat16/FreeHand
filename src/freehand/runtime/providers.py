@@ -678,6 +678,9 @@ def _chat_effort(effort: Any, host: str, slug: str) -> dict[str, Any]:
     off = eff in ("none", "off")
     if "openrouter.ai" in host:
         return {"reasoning": {"effort": "none" if off else eff}}
+    if host.endswith(".mistral.ai") and slug.startswith("deepseek-v4"):
+        # Hosted DeepSeek takes Mistral's effort field, not the native DeepSeek thinking toggle.
+        return {"reasoning_effort": "none" if off else eff}
     if host.endswith("deepseek.com") or slug.startswith(("deepseek-reasoner", "deepseek-v3.2", "deepseek-v4")):
         if off:
             return {"thinking": {"type": "disabled"}}
@@ -694,13 +697,18 @@ def _chat_effort(effort: Any, host: str, slug: str) -> dict[str, Any]:
             return {"thinking": {"type": "disabled" if off else "enabled"}}
         return {}
     if host.endswith(("bigmodel.cn", "z.ai")) or slug.startswith(("glm-4.5", "glm-4.6", "glm-4.7", "glm-5")):
-        if slug.startswith("glm-5.3"):
+        if re.match(r"glm-(?:5\.[3-9]|[6-9])", slug):     # GLM-5.3 and later always think; disabled -> error
             return {"thinking": {"type": "enabled"}} if off else {"thinking": {"type": "enabled"},
                                                                   "reasoning_effort": eff}
+        if slug.startswith("glm-5.2") and not off:
+            return {"thinking": {"type": "enabled"}, "reasoning_effort": eff}
         return {"thinking": {"type": "disabled" if off else "enabled"}}
+    if slug == "minimax-m4" and host in ("api.minimax.io", "api.minimax.cn", "api.minimaxi.com"):
+        # M4 always reasons adaptively; off/none are not valid effort values.
+        return {"reasoning_effort": eff} if eff in ("low", "medium", "high", "xhigh", "max") else {}
     if host.endswith(("minimax.io", "minimax.cn", "minimaxi.com")) or slug.startswith(("minimax-m2", "minimax-m3")):
-        if slug.startswith("minimax-m3.1"):
-            return {}                                          # MiniMax-M3.1-Flash always thinks; disabled/none -> 400
+        if slug.startswith("minimax-m3.1"):                # always thinks, low to max; disabled/none -> 400
+            return {} if off else {"reasoning_effort": eff}
         if slug.startswith("minimax-m3"):
             return {"thinking": {"type": "disabled" if off else "adaptive"}}
         return {}                                              # MiniMax-M2.x always thinks
@@ -924,7 +932,9 @@ class Chat:
             else:
                 if mistral and role == "user" and messages and messages[-1].get("role") == "tool":
                     messages.append({"role": "assistant", "content": "Done."})
-                messages.append(it)
+                # A tool result the model wrote as content parts is refused by a gateway that wants a
+                # string there; the transcript keeps what the model wrote.
+                messages.append({**it, "content": _plain(it.get("content"))} if role == "tool" else it)
         if "openrouter.ai" in host and ("anthropic/" in raw or slug.startswith("claude-")):
             messages = _chat_mark_anthropic_cache(messages)
         stream = bool(cfg.get("stream", True))
@@ -1114,16 +1124,31 @@ NO_ADAPTIVE_THINKING = ("claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-
                         "claude-sonnet-4-0", "claude-3")
 
 
-def anthropic_client(api_key: str, base_url: str, max_retries: int = 0, timeout: float = 300) -> Any:
+VERTEX = re.compile(r"(?P<root>https?://[^/]+/v1)/projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/?")
+
+
+def anthropic_client(api_key: str, base_url: str, max_retries: int = 0, timeout: float = 300,
+                     google: bool = False) -> Any:
     """An SDK client. Loopback addresses (a local gateway, a test double) never go through a proxy: the SDK mounts the
     system proxy for every host, and unlike urllib it ignores the macOS proxy exception list, so 127.0.0.1 would be
-    sent to the proxy. A mount of None is httpx's own "no proxy" rule (the same one NO_PROXY produces)."""
+    sent to the proxy. A mount of None is httpx's own "no proxy" rule (the same one NO_PROXY produces).
+
+    *google*: *api_key* is a Google access token and *base_url* a Vertex AI location
+    (https://aiplatform.googleapis.com/v1/projects/<project>/locations/<location>); the SDK's Vertex client puts
+    the model in the path and the API version in the body."""
     import anthropic
-    kwargs: dict[str, Any] = {"api_key": api_key, "base_url": base_url, "max_retries": max_retries, "timeout": timeout}
+    kwargs: dict[str, Any] = {"base_url": base_url, "max_retries": max_retries, "timeout": timeout}
     if urllib.parse.urlsplit(base_url).hostname in ("127.0.0.1", "localhost", "::1"):
         kwargs["http_client"] = anthropic.DefaultHttpxClient(
             mounts={"all://127.0.0.1": None, "all://localhost": None, "all://[::1]": None})
-    return anthropic.Anthropic(**kwargs)
+    vertex = VERTEX.fullmatch(base_url) if google else None
+    if google and not vertex:
+        raise ValueError(f"{base_url} is not a Vertex AI address like "
+                         "https://aiplatform.googleapis.com/v1/projects/<project>/locations/global")
+    if vertex:
+        return anthropic.AnthropicVertex(access_token=api_key, project_id=vertex["project"],
+                                         region=vertex["location"], **{**kwargs, "base_url": vertex["root"]})
+    return anthropic.Anthropic(api_key=api_key, **kwargs)
 
 
 class Anthropic:
@@ -1163,8 +1188,9 @@ class Anthropic:
             items.append(self.note(text))
 
     def pair_calls(self, items: list[dict[str, Any]], text: str) -> int:
-        """Missing results go in a user message right after their assistant message (the API merges it with the user
-        message that follows, so the tool_result blocks come first, as they must)."""
+        """Missing results go in a user message right after their assistant message. On the wire it is joined with
+        the results that follow (joined_results), and the API merges it with a user message after it, so the
+        tool_result blocks come first, as they must."""
         missing = set(self.open_calls(items))
         added = 0
         i = 0
@@ -1296,6 +1322,23 @@ class Anthropic:
             out.append(m)
         return out
 
+    @staticmethod
+    def joined_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Consecutive user messages made only of tool results go out as one; the transcript keeps one per result.
+        Anthropic's API joins them itself. An Anthropic-compatible endpoint that does not finds the later results of
+        parallel calls missing from the message after the calls and refuses every request of the session."""
+        def results(m: dict[str, Any]) -> bool:
+            c = m.get("content")
+            return (m.get("role") == "user" and isinstance(c, list) and bool(c)
+                    and all(isinstance(b, dict) and b.get("type") == "tool_result" for b in c))
+        out: list[dict[str, Any]] = []
+        for m in messages:
+            if out and results(m) and results(out[-1]):
+                out[-1] = {**out[-1], "content": out[-1]["content"] + m["content"]}
+            else:
+                out.append(m)
+        return out
+
     def tools(self, specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # Streamed requests: tool inputs (patches can be long) stream as generated; they are validated before running.
         return [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"],
@@ -1363,7 +1406,8 @@ class Anthropic:
         model = cfg["model"]
         old = claude_name(model).startswith(NO_ADAPTIVE_THINKING)
         max_tokens = int(cfg.get("max_output_tokens") or (64000 if old else MAX_TOKENS))
-        messages = self.materialize_images(self.sendable(agent.items), cfg.get("workdir") or "/app")
+        messages = self.materialize_images(self.joined_results(self.sendable(agent.items)),
+                                           cfg.get("workdir") or "/app")
         system = takes_system(model)
         # A system message must precede an assistant message or end the list. One that does not (the person's next
         # message, or an item the model appended to its transcript, follows it), and every one on a model that takes
@@ -1375,12 +1419,14 @@ class Anthropic:
             "model": deployment(model, cfg.get("accounts")), "max_tokens": max_tokens, "system": agent.prompt, "messages": messages,
             "tools": self.tools(agent.tools), "cache_control": {"type": "ephemeral"},
         }
-        if not old:
+        effort = str(cfg.get("reasoning_effort") or "medium")
+        if not old and effort in ("none", "off"):    # Claude has no "none" effort: thinking is turned off instead
+            params["thinking"] = {"type": "disabled"}
+        elif not old:
             thinking: dict[str, Any] = {"type": "adaptive"}
             if cfg.get("reasoning_summary"):
                 thinking["display"] = "summarized"
             params["thinking"] = thinking
-            effort = str(cfg.get("reasoning_effort") or "medium")
             params["output_config"] = {"effort": effort}
         if not cfg.get("parallel_tool_calls", True):
             params["tool_choice"] = {"type": "auto", "disable_parallel_tool_use": True}
@@ -1396,7 +1442,7 @@ class Anthropic:
             raise HTTPStatusError(401, json.dumps({"error": {"type": "authentication_error", "message":
                                                              f"set {agent.cfg.get('api_key_env') or self.api_key_env}"}}))
         client = anthropic_client(token, str(agent.cfg.get("api_base") or self.api_base),
-                                  timeout=response_timeout(agent))
+                                  timeout=response_timeout(agent), google=agent.cfg.get("auth") == "google")
         params = self.params(agent)
         points = self.cache_points(agent.request_ends, params["messages"])
         agent.sending(params, "messages", points)  # the SDK's own serialization may differ from json.dumps(params)
