@@ -889,6 +889,8 @@ def export_markdown(d: Path, max_output_lines: int = 60) -> str:
             ev = json.loads(raw)
         except ValueError:
             continue
+        if not isinstance(ev, dict):
+            continue
         kind = ev.get("kind")
         if open_console and kind in ("user", "assistant", "tool_call", "transcript_edit", "interrupt"):
             out += [fence, ""]
