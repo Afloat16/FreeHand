@@ -6,8 +6,9 @@ the same sessions the terminal interface uses (control.py runs them), with one s
 
 Whoever can call this API can run commands as you, so three things keep it to the person who started it:
 - it listens on 127.0.0.1 only;
-- every request needs the token made at startup. The address `freehand web` opens carries it once; the page then
-  holds it in a cookie that other sites cannot send (SameSite=Strict) or read (HttpOnly);
+- every request needs the token made at startup. The address `freehand web` opens carries it once; the page keeps
+  it in this origin's storage and sends it with each request. URLs the browser loads itself (images, PDFs,
+  EventSource, downloads and the UI bootstrap) use short-lived, path-scoped tickets instead of the token;
 - the Host header must be this server's own, so a foreign name that was pointed at 127.0.0.1 (DNS rebinding) is
   refused, and a request that changes something must come from this server's own page (Origin).
 """
@@ -23,7 +24,6 @@ import os
 import queue
 import re
 import secrets
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,10 +34,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from freehand import __version__, connections, export, mcp, modelicons, session, ui, usercommands, workbench
+from freehand import (__version__, attachments, connections, export, mcp, modelicons, session, ui, usercommands,
+                      workbench)
 from freehand.control import IMAGES_MAX, ControlError, Controller, history
 from freehand.html_preview import HTML_FILES, HTMLPreviews
-from freehand.runtime import auth, providers
+from freehand.runtime import auth, osutil, providers
 from freehand.runtime.agent import plan_signs
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -59,12 +60,11 @@ def themed(page: bytes) -> bytes:
     return page.replace(b'<html lang="en">', b'<html lang="en" data-theme="' + theme.encode() + b'">', 1)
 
 
-# Browsers keep cookies per host, not per port: each server names its own, or a second `freehand web` (or the desktop
-# app beside the command line) would sign the first one's pages out.
-COOKIE = "freehand_token_{port}"
 PING_S = 15.0                  # a comment line this often keeps an idle event stream open through proxies and sleeps
+TICKET_TTL_S = 1800.0          # a short-lived, path-scoped ticket for URLs that cannot carry an Authorization header
+TICKET_ROUTES = frozenset({"images", "queued-images", "file", "pdf", "events"})
 BODY_MAX = 64_000_000          # a message may carry a few images
-IMAGE_MAX = 4_000_000          # what the terminal interface accepts for one image
+IMAGE_MAX = attachments.OUTPUT_MAX       # prepared attachments and local file previews
 FILES_MAX = 20000              # files looked through for an @ mention
 # what the page may change in config.json, and the values each takes (None: back to the default)
 MAX_LISTED = 60                                   # projects in the sidebar, and sessions sent for each, at first
@@ -100,8 +100,8 @@ TEXT_PREVIEW_MAX = 2_000_000
 def linked_file(c: Controller, raw: str) -> Path:
     """Use the session's actual cwd (also for No project), never the server's launch directory.
 
-    Resolve symlinks before checking the same roots used for reply images. A link in a reply is not permission
-    to read or open unrelated files elsewhere on the machine.
+    Resolve symlinks before checking the same roots and registered Git worktrees used for reply images.
+    A link in a reply is not permission to read or open unrelated files elsewhere on the machine.
     """
     if not isinstance(raw, str) or not raw or any(ord(ch) < 32 for ch in raw):
         raise ApiError(400, "That is not a local file path.")
@@ -126,8 +126,10 @@ def linked_file(c: Controller, raw: str) -> Path:
     try:
         path = Path(raw).expanduser()
         path = (path if path.is_absolute() else workdir / path).resolve()
-        if not any(path == r or r in path.parents for r in roots):
-            raise ApiError(404, "This file is outside the session's working, session and temporary directories.")
+        if (not any(path == r or r in path.parents for r in roots)
+                and not workbench.in_related_worktree(workdir, path)):
+            raise ApiError(404, "This file is outside the session's working directory, its Git worktrees, "
+                           "and the session or temporary directories.")
         if not path.is_file():
             raise ApiError(404, "This file no longer exists, or is not a regular file.")
         return path
@@ -210,10 +212,16 @@ def linked_file_action(path: Path, action: str, *, browser_url: str = "", editor
         apps = {"code": "Visual Studio Code", "cursor": "Cursor", "windsurf": "Windsurf", "zed": "Zed"}
         # GUI installations on macOS need not install the optional shell command.
         args = ["/usr/bin/open", "-a", apps[editor], str(path)] if sys.platform == "darwin" else [editor, str(path)]
+        if sys.platform == "win32":
+            try:
+                args = workbench.windows_editor_command(editor, path)
+            except workbench.WorkbenchError as exc:
+                raise ApiError(exc.status, str(exc)) from None
     elif sys.platform == "darwin":
         args = ["/usr/bin/open", *({"reveal": ["-R"], "preview": ["-a", "Preview"]}.get(action, [])), target]
     elif sys.platform == "win32":
-        args = ["explorer.exe", "/select,", str(path)]
+        # One argument, as Explorer reads it: after "/select, " with a space it opens the Documents folder instead.
+        args = f'explorer.exe /select,"{path}"'
     else:
         args = ["xdg-open", str(path.parent) if action == "reveal" else target]
     try:
@@ -223,7 +231,8 @@ def linked_file_action(path: Path, action: str, *, browser_url: str = "", editor
         # Paths are absolute, separate argv entries: spaces, quotes and shell syntax are just filename characters.
         result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, timeout=10)
-        if result.returncode:
+        # Explorer hands the request to the running shell and exits with 1 whether or not the window opened.
+        if result.returncode and not (sys.platform == "win32" and action == "reveal"):
             raise ApiError(409, "The system could not open this file. Check that a suitable application is installed.")
     except (OSError, subprocess.TimeoutExpired):
         raise ApiError(409, "The system could not open this file. Use Download or Copy path instead.") from None
@@ -235,6 +244,7 @@ class Hub:
     def __init__(self, cwd: Path) -> None:
         self.cwd = cwd.resolve()
         self.token = secrets.token_urlsafe(24)
+        self.tickets: dict[str, tuple[str, float]] = {}
         self.controllers: dict[str, Controller] = {}
         self.lock = threading.Lock()
         self._signin_lock = threading.Lock()
@@ -244,6 +254,33 @@ class Hub:
         self.workbench = workbench.Workbench(self)
         self.html_previews = HTMLPreviews()
         self.on_shutdown: Any = None                 # a background server: how /api/shutdown stops it
+
+    def issue_ticket(self, scope: str, held: str = "") -> str:
+        """A value for one GET scope, so an image/PDF/EventSource URL does not have to carry the session token.
+
+        *held* is the ticket the page already has for this scope. While it is still good it is given more time
+        rather than replaced, so the URLs the page built with it (an image not loaded yet, the event stream when it
+        reconnects) stay good for as long as the page is open, and run out once it stops asking."""
+        with self.lock:
+            now = time.time()
+            self.tickets = {value: item for value, item in self.tickets.items() if item[1] > now}
+            ticket = held if held and self.tickets.get(held, ("", 0.0))[0] == scope else secrets.token_urlsafe(24)
+            self.tickets[ticket] = (scope, now + TICKET_TTL_S)
+        return ticket
+
+    def ticket_allows(self, ticket: str, path: str) -> bool:
+        with self.lock:
+            item = self.tickets.get(ticket)
+            if not item or item[1] <= time.time():
+                self.tickets.pop(ticket, None)
+                return False
+            scope = item[0]
+        if scope == "/api/workbench/bootstrap.js":
+            return path == scope
+        if scope.startswith("/api/sessions/") and scope.endswith("/") and path.startswith(scope):
+            # A ticket that ends up in a copied image URL must not read the whole session.
+            return path[len(scope):].split("/", 1)[0] in TICKET_ROUTES
+        return False
 
     def busy(self) -> bool:
         with self.lock:
@@ -344,7 +381,7 @@ class Hub:
         its session.json, as its title is."""
         c = self.controller(sid)
         path = c.dir / "session.json"
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(osutil.read_text(path))
         if on:
             data[name] = True
         else:
@@ -407,6 +444,27 @@ class Hub:
         return [{"path": p["path"], "name": p["name"], "count": p["count"]}
                 for p in self.projects(cwd, limit=10**6) if needle in p["name"].lower() and not p["missing"]][:10]
 
+    def sidebar(self, query: dict[str, str]) -> dict[str, Any]:
+        """Page one list independently of the polled overview. Filter before slicing, even for older titles."""
+        kind = query.get("kind")
+        needle = query.get("q", "").strip().casefold()
+        if kind == "projects":
+            projects = self.projects(self.location(query), limit=10**6)
+            rows = [{k: p[k] for k in ("name", "path", "count", "missing", "archived")} for p in projects]
+        elif kind == "conversations" or (kind == "sessions" and query.get("path")):
+            project = query["path"] if kind == "sessions" else None
+            rows = [self.row(s) for s in self.listed_sessions() if s.get("interactive") and not s.get("archived")
+                    and session.project_path(s) == project]
+            rows.sort(key=lambda r: not r["pinned"])
+        else:
+            raise ApiError(400, "Choose a sidebar list.")
+        key = "name" if kind == "projects" else "title"
+        matches = [r for r in rows if needle in r[key].casefold()] if needle else rows
+        offset = int(query["offset"]) if query.get("offset", "").isdecimal() else 0
+        pages = int(query["pages"]) if query.get("pages", "").isdecimal() else 1
+        page = matches[offset:offset + max(pages, 1) * MAX_LISTED]
+        return {"rows": page, "total": len(rows), "matches": len(matches)}
+
     def overview(self, cwd: Path | None, limit: int = MAX_LISTED, every: Any = ()) -> dict[str, Any]:
         found = self.listed_sessions()
         projects = self.projects(cwd, limit=10**6, every=every, found=found)
@@ -427,9 +485,13 @@ class Hub:
         return {"version": __version__, "message_modes": ["steer", "queue"],
                 "cwd": str(cwd) if cwd else None, "no_project": no_project,
                 "home": str(Path.home()), "sessions": rows,
+                "image_input_max": attachments.INPUT_MAX, "image_max_bytes": attachments.budget(fresh),
                 "model": fresh.get("model"), "reasoning_effort": fresh.get("reasoning_effort"),
                 "models_scope": ui.models_scope(fresh), "service": ui.service_text(fresh),
                 "connection": fresh.get("connection_id") or "current",
+                # An open conversation can still use a different connection from the new-session default.
+                "connection_names": {cid: profile["name"] for cid, profile in settings.get("connections", {}).items()
+                                     if isinstance(profile, dict) and isinstance(profile.get("name"), str)},
                 "projects": projects, "projects_total": total, "pinned": pinned,
                 "trust": session.trust(cwd) if cwd else None, "project": session.project_key(cwd) if cwd else None,
                 "efforts": session.model_efforts(fresh), "default_efforts": list(ui.EFFORTS),
@@ -568,10 +630,15 @@ class Hub:
         else:
             raise ApiError(400, "There is no such credential.")
 
-    def sign_in_copilot(self) -> dict[str, Any]:
+    def sign_in_copilot(self, allow_plaintext: bool = False) -> dict[str, Any]:
         from freehand.runtime import copilot
         if not copilot.available():
             raise ApiError(400, copilot.INSTALL)
+        if not allow_plaintext:
+            # Nothing is started: the page asks first, so that no device code is issued for a sign-in that the
+            # runtime, its keychain turned off, could then only keep in a file the person never agreed to.
+            return {"service": "copilot", "consent": str(copilot.storage()), "url": None, "code": None,
+                    "error": None, "done": False}
         state: dict[str, Any] = {"url": None, "code": None, "error": None, "done": False, "service": "copilot"}
         ready = threading.Event()
 
@@ -582,7 +649,7 @@ class Hub:
 
         def run() -> None:
             try:
-                result = copilot.invoke("login", notify=notify, timeout=600)
+                result = copilot.invoke("login", notify=notify, timeout=600, data={"allow_plaintext": True})
                 if not result.get("authenticated"):
                     raise copilot.CopilotError("GitHub Copilot sign-in was not completed.")
                 state["done"] = True
@@ -627,11 +694,16 @@ class Hub:
         """Take a session out of the list. Its directory is moved to trash/ under Freehand's home, not deleted."""
         c = self.controller(sid)
         c.idle()
+        c._wait_snapshot()  # a completed text reply can still be writing to the directory about to move
         if c.locked_elsewhere():
             raise ApiError(409, "This session is working in another process. Stop it before deleting it.")
         owned = [t for t in list(self.workbench.terminals.values()) if t.owner == sid]
         if any(t.process.poll() is None for t in owned):
             raise ApiError(409, "Close this conversation's integrated terminals before deleting it.")
+        try:
+            session.trash(c.dir)  # another process may still be finishing a checkpoint
+        except RuntimeError as exc:
+            raise ApiError(409, str(exc)) from None
         for terminal in owned:
             self.workbench.terminals.pop(terminal.id, None)
         c.emit({"type": "deleted"})                     # a page open on it elsewhere moves on, and says why
@@ -639,14 +711,6 @@ class Hub:
         c.suggestions.cancel()
         with self.lock:
             self.controllers.pop(sid, None)
-        trash = auth.home() / "trash"
-        trash.mkdir(parents=True, exist_ok=True)
-        target = trash / sid
-        if target.exists():
-            target = trash / f"{sid}-{int(time.time())}"
-        # Write the timestamp before the session becomes visible to gc.
-        (c.dir / session.TRASHED_AT).touch()
-        shutil.move(str(c.dir), str(target))
 
     def files(self, cwd: Path, q: str) -> list[str]:
         """Paths in *cwd* that match what was typed after an @, best first: git's own list where there is one."""
@@ -661,7 +725,7 @@ class Hub:
             names = []
             for root, dirs, found in os.walk(cwd):
                 dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__")]
-                names += [os.path.relpath(os.path.join(root, f), cwd) for f in found]
+                names += [os.path.relpath(os.path.join(root, f), cwd).replace(os.sep, "/") for f in found]  # as git
                 if len(names) > FILES_MAX:
                     break
         q = q.lower()
@@ -739,26 +803,27 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     # ---- who is asking -------------------------------------------------------------------------------------------- #
-    def cookie(self) -> str:
-        return COOKIE.format(port=self.server.server_address[1])
-
     def own_origin(self) -> set[str]:
         port = self.server.server_address[1]
         return {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
-    def allowed(self, changing: bool) -> bool:
-        if f"http://{self.headers.get('Host', '')}" not in self.own_origin():
+    def own_host(self) -> bool:
+        """The Host header must be this server's own, before any static file is served too (DNS rebinding)."""
+        return f"http://{self.headers.get('Host', '')}" in self.own_origin()
+
+    def allowed(self, changing: bool, query: dict[str, str] | None = None, path: str = "") -> bool:
+        if not self.own_host():
             return False
         origin = self.headers.get("Origin")
         if origin is not None and origin not in self.own_origin():
             return False
         if changing and (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
             return False                              # a plain form posted from another page cannot be JSON
+        if not changing and query:
+            ticket = str(query.get("ticket") or "")
+            if ticket and self.hub.ticket_allows(ticket, path):
+                return True                           # EventSource, images, PDF frames and downloads cannot set headers
         given = ""
-        for part in (self.headers.get("Cookie") or "").split(";"):
-            name, _, value = part.strip().partition("=")
-            if name == self.cookie():
-                given = value
         bearer = self.headers.get("Authorization") or ""
         if bearer.startswith("Bearer "):
             given = bearer[7:]
@@ -805,18 +870,25 @@ class Handler(BaseHTTPRequestHandler):
         self.hub.active = time.time()
         url = urllib.parse.urlsplit(self.path)
         query = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
-        if url.path == "/" and "token" in query:      # the address `freehand web` opened: keep the token, drop it
-            ok = hmac.compare_digest(query["token"].encode(), self.hub.token.encode())
-            ok = ok and f"http://{self.headers.get('Host', '')}" in self.own_origin()
-            cookie = f"{self.cookie()}={self.hub.token}; HttpOnly; SameSite=Strict; Path=/"
-            self.reply(303 if ok else 403, b"" if ok else b"This link is not valid for the running server.\n",
-                       "text/plain; charset=utf-8", {"Location": "/", "Set-Cookie": cookie} if ok else None)
+        if not self.own_host():
+            self.reply(403, b"Not this server's host.\n", "text/plain; charset=utf-8")
             return
-        if not self.allowed(changing=False):
-            self.reply(403, b"Open Freehand with the address `freehand web` printed; this one carries no sign-in.\n",
-                       "text/plain; charset=utf-8")
+        if url.path.startswith("/api/model-icons/") and url.path.endswith(".svg"):
+            body = modelicons.svg(url.path[len("/api/model-icons/"):-4])
+            if body is None:
+                self.reply(404, b"No such icon.\n", "text/plain; charset=utf-8")
+                return
+            # Public brand assets; still behind Host so a rebound name cannot read them.
+            self.reply(200, body, "image/svg+xml", {"Cache-Control": "max-age=604800",
+                                                    "Content-Security-Policy": "sandbox; default-src 'none'; "
+                                                                               "style-src 'unsafe-inline'"})
             return
         if url.path in STATIC:
+            if url.path == "/" and "token" in query:
+                ok = hmac.compare_digest(query["token"].encode(), self.hub.token.encode())
+                if not ok:
+                    self.reply(403, b"This link is not valid for the running server.\n", "text/plain; charset=utf-8")
+                    return
             data, kind = STATIC[url.path]
             if url.path == "/":
                 data = themed(data)
@@ -826,6 +898,10 @@ class Handler(BaseHTTPRequestHandler):
                                            "https://www.google.com https://*.gstatic.com; "
                                            "frame-src 'self' blob: http://localhost:* http://127.0.0.1:*; "
                                            "frame-ancestors 'none'"})
+            return
+        if not self.allowed(changing=False, query=query, path=url.path):
+            self.reply(403, b"Open Freehand with the address `freehand web` printed; this one carries no sign-in.\n",
+                       "text/plain; charset=utf-8")
             return
         try:
             self.get(url.path, query)
@@ -843,7 +919,13 @@ class Handler(BaseHTTPRequestHandler):
     def get(self, path: str, query: dict[str, str]) -> None:
         hub = self.hub
         parts = [p for p in path.split("/") if p]
-        if parts == ["api", "workbench", "bootstrap.js"]:
+        if parts == ["api", "ticket"]:
+            scope = str(query.get("scope") or "")
+            if not (scope == "/api/workbench/bootstrap.js"
+                    or re.fullmatch(r"/api/sessions/[A-Za-z0-9_.-]+/", scope)):
+                raise ApiError(400, "That scope cannot receive a ticket.")
+            self.json({"ticket": hub.issue_ticket(scope, str(query.get("held") or "")), "expires_in": TICKET_TTL_S})
+        elif parts == ["api", "workbench", "bootstrap.js"]:
             values = json.dumps(workbench.workbench_state.read(), ensure_ascii=True).replace("<", "\\u003c")
             self.reply(200, ("window.freehandSavedState=" + values + ";").encode(), "text/javascript; charset=utf-8")
         elif len(parts) == 3 and parts[:2] == ["api", "workbench"]:
@@ -879,14 +961,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:  # noqa: BLE001  (no key, no network, a service without a model list)
                 code, message = connections.discovery_error(exc)
                 raise ApiError(502, message, code="discovery_" + code) from None
-        elif len(parts) == 3 and parts[:2] == ["api", "model-icons"] and parts[2].endswith(".svg"):
-            body = modelicons.svg(parts[2][:-4])
-            if body is None:
-                raise ApiError(404, "No such icon.")
-            # a fetched SVG is shown as an image only; were it opened, it runs nothing
-            self.reply(200, body, "image/svg+xml", {"Cache-Control": "max-age=604800",
-                                                    "Content-Security-Policy": "sandbox; default-src 'none'; "
-                                                                               "style-src 'unsafe-inline'"})
+        elif parts == ["api", "sidebar"]:
+            self.json(hub.sidebar(query))
         elif parts == ["api", "archived"]:            # a project's archived sessions, which the list leaves out
             project = None if query.get("no_project") == "1" else str(query.get("path") or "")
             self.json({"hits": [hub.row(s) for s in session.all_sessions()
@@ -915,7 +991,22 @@ class Handler(BaseHTTPRequestHandler):
                                  for t in tools]})
         elif len(parts) == 3 and parts[:2] == ["api", "sessions"]:
             c = hub.controller(parts[2])
-            self.json({"state": c.state(), "history": history(c.dir)})
+            mode = query.get("history")
+            before = query.get("before", "") if mode in ("recent", "sent") else ""
+            if before or mode == "sent":
+                if not re.fullmatch(r"[0-9]{1,12}:[0-9]{1,20}", before):
+                    raise ApiError(400, "Invalid history cursor.")
+                page = c.history_index.page(c.dir, before, sent_only=mode == "sent")
+            else:
+                page = c.opening_history(recent=mode == "recent")
+            if page is None:
+                raise ApiError(409, "Conversation changed. Reopen it to see earlier messages.", "history_changed")
+            if before:
+                self.json(page)
+                return
+            self.json({"state": c.state(), **page,
+                       "asset_ticket": hub.issue_ticket(f"/api/sessions/{parts[2]}/"),
+                       "asset_ticket_expires_in": TICKET_TTL_S})
         elif len(parts) == 5 and parts[:2] == ["api", "sessions"] and parts[3] in ("images", "queued-images"):
             if not PICTURE.fullmatch(parts[4]):
                 raise ApiError(404, "No such image.")
@@ -1011,22 +1102,32 @@ class Handler(BaseHTTPRequestHandler):
             c.listeners.append(inbox.put)
             hello_seq = c.seq
         try:
+            pending: list[dict[str, Any]] = [
+                {"type": "hello", "resumed": missed is not None, "seq": hello_seq}, *(missed or []),
+            ]
+            if after is not None and missed is None:
+                # Subscribe first: even if more than a buffer of events arrives while we read, none can escape.
+                snapshot = c.opening_history(recent=True)
+                if snapshot is None:
+                    raise ApiError(409, "Conversation changed. Reopen it to see new messages.", "history_changed")
+                hello_seq = snapshot["seq"]
+                pending[0].update(snapshot=snapshot, seq=hello_seq)
+                del snapshot  # don't keep a history page alive for the lifetime of the connection
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
-            pending: list[dict[str, Any]] = [
-                {"type": "hello", "state": c.state(), "resumed": missed is not None, "seq": hello_seq},
-                *(missed or []),
-            ]
+            pending[0]["state"] = c.state()
             while True:
                 if pending:
                     event: dict[str, Any] | None = pending.pop(0)
                 else:
                     try:
                         event = inbox.get(timeout=PING_S)
+                        if event["seq"] <= hello_seq:  # already included in the replacement snapshot
+                            continue
                     except queue.Empty:
                         event = None
                 if event:
@@ -1043,12 +1144,30 @@ class Handler(BaseHTTPRequestHandler):
                 if inbox.put in c.listeners:
                     c.listeners.remove(inbox.put)
 
+    def _discard_refused_body(self) -> None:
+        # Closing with pending input can reset the socket on Windows before the client receives the 403.
+        # Reply first, then discard a bounded amount without parsing it or waiting for a slow sender.
+        try:
+            left = min(int(self.headers.get("Content-Length", "0")), 64 * 1024)
+            deadline = time.monotonic() + 0.25
+            while left > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self.connection.settimeout(remaining)
+                chunk = self.rfile.read1(left)
+                if not chunk:
+                    break
+                left -= len(chunk)
+        except (OSError, ValueError):
+            pass  # Invalid length, timeout or peer already gone. This connection will not be reused.
+
     def do_POST(self) -> None:
         self.hub.active = time.time()
         if not self.allowed(changing=True):
-            # the body is not read: the connection cannot carry another request, which would start inside it
             self.close_connection = True
             self.json({"error": "This request did not come from Freehand's own page.", "code": "forbidden"}, 403)
+            self._discard_refused_body()
             return
         try:
             self.json(self.post([p for p in urllib.parse.urlsplit(self.path).path.split("/") if p], self.body()))
@@ -1107,7 +1226,7 @@ class Handler(BaseHTTPRequestHandler):
             if data.get("service") == "chatgpt":
                 return {"signin": hub.sign_in()}
             if data.get("service") == "copilot":
-                return {"signin": hub.sign_in_copilot()}
+                return {"signin": hub.sign_in_copilot(data.get("allow_plaintext") is True)}
             hub.save_key(str(data.get("service")), str(data.get("key") or ""),
                          make_default=bool(data.get("default")))
             return hub.settings(hub.location(data))
@@ -1169,6 +1288,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not (isinstance(paths, list) and paths and all(isinstance(p, str) for p in paths)):
                     raise ApiError(400, "Choose the files to put back.")
                 return c.revert_files(paths)
+            if action == "put-back":
+                hub.workbench.idle_folder(Path(c.agent.cfg.get("workdir") or c.cwd))
+                return {**c.put_back(), "state": c.state()}
             if action == "undo":
                 hub.workbench.idle_folder(Path(c.agent.cfg.get("workdir") or c.cwd))
                 return {**c.undo(), "state": c.state()}
@@ -1183,7 +1305,7 @@ class Handler(BaseHTTPRequestHandler):
                                        "or stop that conversation first.", code="folder_busy") from None
                 n = int(data.get("n", -1))
                 asked = [e for e in history(c.dir) if e["type"] == "user" and e.get("n") == n]
-                done = c.rewind(n, str(data.get("what")))
+                done = c.rewind(n, str(data.get("what")), force=data.get("force") is True)
                 # the message's images, for the input (or to send again): they stay in the session's folder
                 pictures = asked[0].get("pictures", []) if asked and done["conversation"] else []
                 return {**done, "pictures": pictures, "state": c.state(), "history": history(c.dir)}
