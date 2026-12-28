@@ -271,6 +271,21 @@ def test_tool_bash_validates_timeout_bounds(tmp_path):
 
 
 # ---- 5. Doctor, GC, Catalog sync, Stats, Snapshots, MCP sanitization & persistent daemon --------------------------- #
+def test_disk_estimate_excludes_link_targets(tmp_path):
+    folder = tmp_path / "session"
+    folder.mkdir()
+    (folder / "local").write_bytes(b"abc")
+    outside = tmp_path / "other"
+    outside.write_bytes(b"x" * 10000)
+    link = folder / "linked"
+    try:
+        link.symlink_to(outside)
+    except OSError:
+        pytest.skip("file symlinks unavailable")
+    assert cli._dir_bytes(folder) == 3
+    assert cli._dir_bytes(link) == 0
+
+
 def test_doctor_and_gc_run_offline_and_clean_expected_artifacts(tmp_path, isolated_home, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
     # Create stale artifacts under isolated_home

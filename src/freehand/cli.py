@@ -1060,7 +1060,7 @@ def cmd_web(args: argparse.Namespace) -> int:
 
 def _dir_bytes(path: Path) -> int:
     total = 0
-    if not path.exists():
+    if not path.exists() or osutil.is_link(path):
         return 0
     if path.is_file():
         try:
@@ -1072,7 +1072,9 @@ def _dir_bytes(path: Path) -> int:
             children[:] = [d for d in children if not osutil.is_link(Path(root) / d)]
         for name in files:
             try:
-                total += (Path(root) / name).stat().st_size
+                file = Path(root) / name
+                if not osutil.is_link(file):
+                    total += file.stat().st_size
             except OSError:
                 pass
     return total
