@@ -630,14 +630,18 @@ def sync_catalog(url: str | None = None, timeout: float = 15.0) -> int:
         return 0
     updates: dict[str, dict[str, Any]] = modelmetadata.build(raw)
     efforts = modelmetadata.build_efforts(raw)
+    aliases = {}
     for prov in raw.values():
         models = prov.get("models") if isinstance(prov, dict) else None
         if not isinstance(models, dict):
             continue
         for slug, info in models.items():
             if isinstance(info, dict) and info.get("name"):
-                for key in dict.fromkeys((str(slug), str(slug).rsplit("/", 1)[-1])):
-                    updates.setdefault(key, {})["display_name"] = str(info["name"])
+                name = str(info["name"])
+                updates.setdefault(str(slug), {})["display_name"] = name
+                aliases[str(slug).rsplit("/", 1)[-1]] = name
+    for key, name in aliases.items():
+        updates.setdefault(key, {}).setdefault("display_name", name)
     for key, price in catalog_prices(raw).items():
         updates.setdefault(key, {})["pricing"] = price
     if not updates:

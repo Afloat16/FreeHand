@@ -102,6 +102,18 @@ def test_no_catalog_address_turns_it_off(catalog):
     assert run_sync() is None and catalog == []
 
 
+def test_exact_catalog_display_name_wins_in_both_orders(monkeypatch):
+    data = {"maker": {"models": {"m": {"name": "Original"}}},
+            "router": {"models": {"org/m": {"name": "Routed"}, "org/x": {"name": "Alias"}}}}
+    for source in (data, dict(reversed(list(data.items())))):
+        monkeypatch.setattr(auth, "get_json", lambda *args, **kwargs: source)
+        session.sync_catalog()
+        models = session.models_cache()["models"]
+        assert models["m"]["display_name"] == "Original"
+        assert models["org/m"]["display_name"] == "Routed"
+        assert models["x"]["display_name"] == "Alias"
+
+
 def test_a_services_model_list_keeps_what_the_catalog_gave(catalog):
     assert run_sync() is not None
     session.refresh_models("fake-token", "https://service.example/v1", providers.CHAT)
