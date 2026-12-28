@@ -100,8 +100,16 @@ def _lines(db: sqlite3.Connection, found: list[Session], needle: str, limit: int
             continue
         for line in row[0].splitlines():
             line = line.strip()
-            at = line.lower().find(needle)
+            folded = line.lower()
+            at = folded.find(needle)
             if at >= 0:
+                if len(folded) != len(line):
+                    # A single source character can contribute multiple lowercase code points.
+                    remaining = at
+                    for at, char in enumerate(line):
+                        remaining -= len(char.lower())
+                        if remaining < 0:
+                            break
                 matches[s["id"]] = ("…" if at > 40 else "") + line[max(0, at - 40):at + 80]
                 break
         if len(matches) >= limit:

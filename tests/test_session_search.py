@@ -133,3 +133,10 @@ def test_concurrent_searches_share_a_build_and_skip_cancelled_work(tmp_path, mon
     with ThreadPoolExecutor(3) as pool:
         results = list(pool.map(hub.search, ["original", "text", "other"]))
     assert list(map(len, results)) == [1, 1, 0] and len(calls) == 1
+
+
+def test_search_excerpt_accounts_for_expanding_lowercase(tmp_path):
+    log = conversation(tmp_path, "Notes")
+    append(log, {"kind": "assistant", "text": "İ" * 100 + "bluebird" + "x" * 100})
+    line = server.Hub(tmp_path).search("bluebird")[0]["line"]
+    assert line.startswith("…" + "İ" * 40 + "bluebird")
