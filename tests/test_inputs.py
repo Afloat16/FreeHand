@@ -447,3 +447,10 @@ def test_find_images_handles_multi_extension_and_apostrophe_edge_cases(tmp_path)
     ]
     assert problems == []
     assert inputs.find_images(r"foo\\ bar.png", tmp_path) == ([], [])
+
+
+def test_history_keeps_an_unterminated_final_character(tmp_path):
+    path = tmp_path / "history"
+    path.write_bytes("+older\n\n+first line\n+最後".encode())
+    history = inputs.ProjectHistory(str(path), tmp_path)
+    assert list(history.load_history_strings()) == ["first line\n最後", "older"]

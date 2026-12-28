@@ -263,7 +263,7 @@ class ProjectHistory(FileHistory):
 
         def add() -> None:
             if lines:
-                (here if where == self.cwd else elsewhere).append("".join(lines)[:-1])
+                (here if where == self.cwd else elsewhere).append("".join(lines).removesuffix("\n"))
 
         if os.path.exists(self.filename):
             with open(self.filename, "rb") as f:
