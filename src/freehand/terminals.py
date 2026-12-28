@@ -31,6 +31,18 @@ def windows_shell() -> list[str]:
     return [os.environ.get("COMSPEC") or "cmd.exe"]
 
 
+def _wait_fd(fd: int, *, writing: bool = False) -> None:
+    # select() rejects otherwise valid descriptors above FD_SETSIZE.
+    if hasattr(select, "poll"):
+        poller = select.poll()
+        poller.register(fd, select.POLLOUT if writing else select.POLLIN)
+        poller.poll(100 if writing else None)
+    elif writing:
+        select.select([], [fd], [], 0.1)
+    else:
+        select.select([fd], [], [])
+
+
 class Terminal:
     def __init__(self, cwd: Path, owner: str) -> None:
         if os.name not in ("posix", "nt"):
@@ -76,7 +88,7 @@ class Terminal:
                 if self.console:
                     data = self.process.read(16384)
                 else:
-                    select.select([self.fd], [], [])
+                    _wait_fd(self.fd)
                     try:
                         data = os.read(self.fd, 16384)
                     except BlockingIOError:
@@ -122,7 +134,7 @@ class Terminal:
                     count = os.write(self.fd, data)
                 data = data[count:]
             except BlockingIOError:
-                select.select([], [self.fd], [], 0.1)
+                _wait_fd(self.fd, writing=True)
             except OSError:
                 raise ValueError("This terminal has closed.") from None
 

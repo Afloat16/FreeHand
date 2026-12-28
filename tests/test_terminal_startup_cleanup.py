@@ -22,3 +22,21 @@ def test_failed_terminal_setup_closes_both_pty_descriptors(tmp_path, monkeypatch
     with pytest.raises(OSError, match="cannot configure PTY"):
         terminals.Terminal(tmp_path, "session")
     assert sorted(closed) == [101, 102]
+
+
+def test_terminal_handles_high_numbered_pty_descriptors(monkeypatch):
+    import threading
+    from unittest.mock import Mock
+
+    if not hasattr(terminals.select, "poll"):
+        pytest.skip("poll unavailable")
+    term = terminals.Terminal.__new__(terminals.Terminal)
+    term.console, term.fd, term.lock = False, 4096, threading.Lock()
+    term.process, term.output, term.offset = Mock(), "", 0
+    poller = Mock()
+    monkeypatch.setattr(terminals.select, "poll", lambda: poller)
+    monkeypatch.setattr(terminals.os, "read", Mock(side_effect=[b"ok", b""]))
+    monkeypatch.setattr(terminals.os, "close", Mock())
+    term._read()
+    poller.register.assert_called_with(4096, terminals.select.POLLIN)
+    assert term.output == "ok"
