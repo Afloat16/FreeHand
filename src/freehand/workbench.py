@@ -179,7 +179,7 @@ def in_related_worktree(cwd: Path, path: Path) -> bool:
 
 
 def git_root(cwd: Path) -> Path:
-    return Path(read_git(cwd, "rev-parse", "--show-toplevel", names=[]).strip()).resolve()
+    return Path(read_git(cwd, "rev-parse", "--show-toplevel", names=[]).removesuffix("\n")).resolve()
 
 
 def git_entry(root: Path, raw: str) -> Path:

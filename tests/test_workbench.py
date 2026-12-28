@@ -502,3 +502,12 @@ def test_a_folder_outside_any_repository_is_said_to_be_one_rather_than_a_failure
     assert get(client, "git", sid) == (200, {"repo": False})
     git(client.hub.cwd, "init", "-b", "main")
     assert get(client, "git", sid)[1]["branch"] == "main"
+
+
+def test_git_root_keeps_trailing_spaces(tmp_path):
+    if os.name == "nt":
+        pytest.skip("Windows trims trailing spaces")
+    root = tmp_path / "project "
+    root.mkdir()
+    git(root, "init")
+    assert workbench.git_root(root) == root.resolve()
