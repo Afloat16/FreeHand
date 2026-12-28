@@ -1232,7 +1232,7 @@ def cmd_gc(args: argparse.Namespace) -> int:
                 continue                             # a snapshot repository is a real folder Freehand made
             wf = repo / "workdir"
             if wf.is_file() and not osutil.is_link(wf):
-                target = Path(wf.read_text(encoding="utf-8", errors="replace").strip())
+                target = Path(wf.read_text(encoding="utf-8", errors="replace").removesuffix("\n"))
                 # An unmounted drive looks like a deleted project, so the repo also has to be old.
                 if not target.exists() and repo.stat().st_mtime < cutoff:
                     remove(repo, f"snapshots/{repo.name} (missing workdir)")

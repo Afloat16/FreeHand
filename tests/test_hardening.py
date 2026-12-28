@@ -370,6 +370,19 @@ def test_gc_retention_starts_when_session_moves_to_trash(web, tmp_path, isolated
     assert not dest.exists()
 
 
+def test_gc_preserves_project_ending_in_space(tmp_path, isolated_home):
+    if os.name == "nt":
+        pytest.skip("Windows trims trailing spaces")
+    project = tmp_path / "live "
+    project.mkdir()
+    repo = isolated_home / "snapshots" / "existing"
+    repo.mkdir(parents=True)
+    (repo / "workdir").write_text(str(project) + "\n", encoding="utf-8")
+    os.utime(repo, (1, 1))
+    assert cli.main(["gc"]) == 0
+    assert repo.is_dir()
+
+
 def test_gc_keeps_a_recent_snapshot_of_a_missing_workdir_and_the_trace_of_a_trashed_session(tmp_path, isolated_home):
     unmounted = isolated_home / "snapshots" / "usb-1234"          # a project on a drive that is not plugged in
     unmounted.mkdir(parents=True)
