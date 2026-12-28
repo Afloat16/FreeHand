@@ -67,6 +67,14 @@ def test_state_survives_server_ports_and_merges_separate_drafts(client, tmp_path
     assert json.loads(get(client, "state")[1]["freehand.drafts"]) == {"b": "second"}
 
 
+def test_revision_must_fit_sqlite_integer():
+    key = "freehand.drafts"
+    workbench_state.patch({key: {"tab": "saved"}}, "window", 2**63 - 1)
+    with pytest.raises(ValueError, match="revision"):
+        workbench_state.patch({key: {"tab": "lost"}}, "window", 2**63)
+    assert json.loads(workbench_state.read()[key]) == {"tab": "saved"}
+
+
 def test_explorer_independent_of_replies_and_symlink_boundaries(client, tmp_path):
     sid = create(client, True)
     cwd = client.hub.controller(sid).cwd

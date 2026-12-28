@@ -37,7 +37,7 @@ def read() -> dict[str, str]:
 def patch(changes: dict[str, Any], client: str = "", seq: int = 0) -> dict[str, bool]:
     if not isinstance(changes, dict) or len(changes) > 100:
         raise ValueError("Invalid UI state patch.")
-    if not isinstance(client, str) or len(client) > 80 or type(seq) is not int or seq < 0:
+    if not isinstance(client, str) or len(client) > 80 or type(seq) is not int or not 0 <= seq < 2**63:
         raise ValueError("Invalid draft revision.")
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
