@@ -758,9 +758,12 @@ class Renderer:
             return []
         key = (path, st.st_size, int(time.time() * 5))
         if self._tail[0] != key:
-            with open(path, "rb") as f:
-                f.seek(max(st.st_size - 16384, 0))
-                text = f.read().decode("utf-8", "replace")
+            try:
+                with open(path, "rb") as f:
+                    f.seek(max(st.st_size - 16384, 0))
+                    text = f.read(16384).decode("utf-8", "replace")
+            except OSError:
+                return []
             if st.st_size <= 16384 and self.tool:                  # the file starts with the "$ command" line
                 prefix = f"$ {self.tool[1].get('command', '')}\n"
                 text = text[len(prefix):] if text.startswith(prefix) else text

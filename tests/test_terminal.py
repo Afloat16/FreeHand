@@ -748,3 +748,17 @@ def test_a_link_in_a_reply_reads_as_its_words_and_address_not_as_escape_codes():
     c.print("[link=https://x.example]linked[/link] words")                 # a hyperlink from anywhere else
     shown = ["".join(t for _, t in log._parse(line)).rstrip() for line in log.lines if line.strip()]
     assert shown == ["See the docs (https://example.com/docs) now.", "linked words"]
+
+
+def test_live_tail_handles_rotation_and_growth(tmp_path, monkeypatch):
+    path = tmp_path / "output"
+    path.write_bytes(b"old")
+    renderer = SimpleNamespace(tool_file=path, tool=None, _tail=(None, []))
+
+    def missing(*args):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(ui, "open", missing, raising=False)
+    assert ui.Renderer.live_tail(renderer, 1) == []
+    monkeypatch.setattr(ui, "open", lambda *args: io.BytesIO(b"x" * 50000))
+    assert ui.Renderer.live_tail(renderer, 1) == ["x" * 16384]
