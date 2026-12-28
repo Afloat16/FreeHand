@@ -89,7 +89,11 @@ class Suggestions:
             if self.saved.get("turn") == turn:
                 return dict(self.saved)
             self._cancel()
-            self.save({"turn": turn, "status": "pending", "text": ""})
+            try:
+                self.save({"turn": turn, "status": "pending", "text": ""})
+            except OSError:
+                self.saved = {"turn": turn, "status": "failed", "text": ""}
+                return dict(self.saved)
             stop = self.stop = threading.Event()
             threading.Thread(target=self.work, args=(turn, dict(cfg), context(entries), stop),
                              name="freehand-suggestion", daemon=True).start()

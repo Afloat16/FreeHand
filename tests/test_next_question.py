@@ -177,6 +177,18 @@ def test_api_generates_only_after_completed_turn_and_never_changes_agent_context
         srv.close()
 
 
+def test_failed_suggestion_marker_cannot_leave_a_phantom_worker(tmp_path, monkeypatch):
+    manager = suggestions.Suggestions(tmp_path / "suggestion.json", lambda _: None)
+
+    def full(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(session, "_atomic_write_json", full)
+    for _ in range(2):
+        assert manager.request("turn", {}, []) == {"turn": "turn", "status": "failed", "text": ""}
+    assert manager.stop is None and manager.agent is None
+
+
 def test_failure_is_silent_and_does_not_retry_even_if_model_settings_allow_retries(tmp_path, monkeypatch):
     srv = FakeChat([("error", 503, {"error": {"message": "test unavailable"}})])
     monkeypatch.setattr(Agent, "credentials", lambda self, force_refresh=False: ("test-key", "api_key"))
