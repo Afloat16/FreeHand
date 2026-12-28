@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import sqlite3
 import threading
 from pathlib import Path
@@ -13,6 +14,7 @@ from freehand import export
 from freehand.runtime import auth
 
 
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
 Session = dict[str, Any]
 Snapshot = tuple[list[Session], dict[str, str]]
 
@@ -49,7 +51,8 @@ def _messages(d: Path, offset: int, size: int) -> tuple[list[str], int, bool]:
                 return _messages(d, 0, size)
             events.append(event)
     texts = [e["text"] for e in export.timeline(d, events) if e["kind"] in ("user", "assistant")]
-    return texts, offset, complete
+    # JSON escapes can represent isolated surrogates, which SQLite cannot store as UTF-8.
+    return [text if not _SURROGATE.search(text) else _SURROGATE.sub("�", text) for text in texts], offset, complete
 
 
 def _refresh(db: sqlite3.Connection, found: list[Session]) -> None:

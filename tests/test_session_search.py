@@ -133,3 +133,13 @@ def test_concurrent_searches_share_a_build_and_skip_cancelled_work(tmp_path, mon
     with ThreadPoolExecutor(3) as pool:
         results = list(pool.map(hub.search, ["original", "text", "other"]))
     assert list(map(len, results)) == [1, 1, 0] and len(calls) == 1
+
+
+def test_search_indexes_text_around_a_lone_surrogate(tmp_path):
+    log = conversation(tmp_path, "Notes")
+    log.write_bytes(b'{"kind":"assistant","text":"before \\ud800 after"}\n')
+    append(log, {"kind": "user", "text": "other message"})
+    hub = server.Hub(tmp_path)
+    assert hub.search("after")[0]["line"] == "before � after"
+    assert hub.search("other message")
+    assert b"\\ud800" in log.read_bytes()
