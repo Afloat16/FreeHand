@@ -116,13 +116,14 @@ class Index:
         self.path = auth.home() / "search.sqlite3"
         self.worker: threading.Thread | None = None
 
-    def _query(self, path: Path | str, found: list[Session], needle: str, limit: int) -> dict[str, str]:
+    def _query(self, path: Path | str, found: list[Session], needle: str, limit: int,
+               cancelled: Callable[[], bool]) -> dict[str, str]:
         with contextlib.closing(sqlite3.connect(path)) as db:
             if isinstance(path, Path):
                 path.chmod(0o600)
             with db:
                 _refresh(db, found)
-            return _lines(db, found, needle, limit) if needle else {}
+            return _lines(db, found, needle, limit) if needle and not cancelled() else {}
 
     def lookup(self, needle: str, limit: int = 40, *, cancelled: Callable[[], bool] = lambda: False) -> Snapshot:
         # One refresh shared by all windows, including requests already in flight during the first build.
@@ -131,16 +132,16 @@ class Index:
                 return [], {}
             found = [s for s in self.summaries() if s.get("cwd")]
             try:
-                lines = self._query(self.path, found, needle, limit)
+                lines = self._query(self.path, found, needle, limit, cancelled)
             except (OSError, sqlite3.DatabaseError) as exc:
                 # Python 3.10 has no sqlite_errorname. Never discard a busy database or touch the source journals.
                 if (getattr(exc, "sqlite_errorname", "") in ("SQLITE_CORRUPT", "SQLITE_NOTADB")
                         or str(exc) in ("file is not a database", "database disk image is malformed")):
                     with contextlib.suppress(OSError, sqlite3.DatabaseError):
                         self.path.unlink()
-                        return found, self._query(self.path, found, needle, limit)
+                        return found, self._query(self.path, found, needle, limit, cancelled)
                 # A read-only home or unavailable cache must not make conversations unsearchable.
-                lines = self._query(":memory:", found, needle, limit)
+                lines = self._query(":memory:", found, needle, limit, cancelled)
             return found, lines
 
     def warm(self) -> None:

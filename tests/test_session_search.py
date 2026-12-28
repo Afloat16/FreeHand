@@ -133,3 +133,16 @@ def test_concurrent_searches_share_a_build_and_skip_cancelled_work(tmp_path, mon
     with ThreadPoolExecutor(3) as pool:
         results = list(pool.map(hub.search, ["original", "text", "other"]))
     assert list(map(len, results)) == [1, 1, 0] and len(calls) == 1
+
+
+def test_search_skips_scan_when_cancelled_during_refresh(tmp_path, monkeypatch):
+    log = conversation(tmp_path, "Notes")
+    append(log, {"kind": "user", "text": "bluebird"})
+    index = server.Hub(tmp_path).search_index
+    checks = iter([False, True])
+    with monkeypatch.context() as patch:
+        def unexpected(*args):
+            raise AssertionError("A superseded request scanned the index")
+        patch.setattr(server.session_search, "_lines", unexpected)
+        assert not index.lookup("bluebird", cancelled=lambda: next(checks))[1]
+    assert index.lookup("bluebird")[1]
