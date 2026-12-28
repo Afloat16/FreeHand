@@ -47,6 +47,16 @@ def git(cwd, *args):
                           text=True, check=True).stdout
 
 
+def test_stale_draft_patch_does_not_resurrect_deleted_state():
+    key = "freehand.drafts"
+    workbench_state.patch({key: {"tab": "new"}}, "window", 5)
+    workbench_state.patch({key: {"tab": "older"}}, "window", 4)
+    assert json.loads(workbench_state.read()[key]) == {"tab": "new"}
+    workbench_state.patch({key: None}, "window", 6)
+    workbench_state.patch({key: {"different": "late"}}, "window", 4)
+    assert key not in workbench_state.read()
+
+
 def test_state_survives_server_ports_and_merges_separate_drafts(client, tmp_path):
     assert post(client, "state", changes={"freehand.drafts": {"a": "first"}, "freehand.sideWidth": "333"})[0] == 200
     assert post(client, "state", changes={"freehand.drafts": {"b": "second"}})[0] == 200

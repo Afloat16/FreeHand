@@ -62,13 +62,22 @@ def patch(changes: dict[str, Any], client: str = "", seq: int = 0) -> dict[str, 
                         merged = {}
                 except ValueError:
                     merged = {}
+                if client:
+                    # A whole-key deletion supersedes earlier edits to every individual draft.
+                    prior = db.execute("SELECT seq FROM revisions WHERE key=? AND client=?", (key, client)).fetchone()
+                    if prior and prior[0] >= seq:
+                        continue
+                applied = False
                 for name, item in value.items():
                     if not newer(key + "\x1f" + name):
                         continue
+                    applied = True
                     if item is None:
                         merged.pop(name, None)
                     else:
                         merged[name] = item
+                if value and not applied:
+                    continue
                 value = json.dumps(merged, ensure_ascii=False)
             elif not newer(key):
                 continue
