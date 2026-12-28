@@ -276,6 +276,8 @@ def endpoint(value: Any) -> str:
     require(isinstance(value, str), "An endpoint must be a URL.")
     try:
         parsed = urlsplit(value)
+        # urlsplit defers numeric and range validation until the port is accessed.
+        require(parsed.port != 0, "Invalid endpoint port.")
         require(parsed.scheme in ("http", "https") and parsed.hostname and not parsed.username
                 and not parsed.password and not parsed.query and not parsed.fragment,
                 "Use an http(s) endpoint without credentials, query parameters or fragments.")

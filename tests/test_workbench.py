@@ -502,3 +502,10 @@ def test_a_folder_outside_any_repository_is_said_to_be_one_rather_than_a_failure
     assert get(client, "git", sid) == (200, {"repo": False})
     git(client.hub.cwd, "init", "-b", "main")
     assert get(client, "git", sid)[1]["branch"] == "main"
+
+
+def test_endpoint_validates_ports_before_saving():
+    for url in ("https://example.org:no", "http://[::1]:65536", "https://example.org:0"):
+        with pytest.raises(workbench.WorkbenchError):
+            workbench.endpoint(url)
+    assert workbench.endpoint("http://[::1]:8080/") == "http://[::1]:8080"
