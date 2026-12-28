@@ -447,3 +447,24 @@ def test_find_images_handles_multi_extension_and_apostrophe_edge_cases(tmp_path)
     ]
     assert problems == []
     assert inputs.find_images(r"foo\\ bar.png", tmp_path) == ([], [])
+
+
+def test_completion_keeps_only_the_best_candidates(tmp_path, monkeypatch):
+    import heapq
+
+    index = inputs.FileIndex(tmp_path)
+    files = [f"file{i}" for i in reversed(range(20000))]
+    monkeypatch.setattr(index, "list", lambda: files)
+    index.dirs = ["f/"]
+    index.search_names = {p: p for p in files + index.dirs}
+    select = heapq.nsmallest
+    calls = []
+
+    def observe(limit, items):
+        calls.append(limit)
+        assert iter(items) is items
+        return select(limit, items)
+
+    monkeypatch.setattr(heapq, "nsmallest", observe)
+    assert index.matches("f", 3) == ["f/", "file0", "file1"]
+    assert calls == [3]

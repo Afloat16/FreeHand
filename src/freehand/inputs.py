@@ -1,6 +1,7 @@
 """What the person types: slash-command and @file completion, image paths in a message, and `!command`."""
 from __future__ import annotations
 
+import heapq
 import os
 import re
 import shutil
@@ -237,14 +238,15 @@ class FileIndex:
             it = iter(p)
             return 4 if all(ch in it for ch in q) else None     # the letters in order: a loose fuzzy match
 
-        files = self.list()
-        scored = []
-        for path in files + self.dirs:
-            name = path if absolute else self.search_names[path]
-            r = rank(name.rstrip("/"))
-            if r is not None:
-                scored.append((r, len(name), path))
-        return [p for _, _, p in sorted(scored)[:limit]]
+        def candidates() -> Iterable[tuple[int, int, str]]:
+            for paths in (self.list(), self.dirs):
+                for path in paths:
+                    name = path if absolute else self.search_names[path]
+                    r = rank(name.rstrip("/"))
+                    if r is not None:
+                        yield r, len(name), path
+
+        return [p for _, _, p in heapq.nsmallest(limit, candidates())]
 
 
 class ProjectHistory(FileHistory):
