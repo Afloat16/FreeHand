@@ -148,6 +148,20 @@ def test_opening_a_session_reuses_the_catalog_until_the_file_changes(tmp_path, i
     assert session.context_window(model) == 360000 and session.model_efforts(cfg) == ["medium"]
 
 
+def test_failed_catalog_publication_removes_the_staged_copy(tmp_path, monkeypatch):
+    path = tmp_path / "models.json"
+    path.write_text("{}", encoding="utf-8")
+
+    def busy(*args):
+        raise PermissionError("busy")
+
+    monkeypatch.setattr(session.osutil, "replace", busy)
+    with pytest.raises(PermissionError, match="busy"):
+        session._atomic_write_json(path, {"models": {"new": {}}})
+    assert path.read_text(encoding="utf-8") == "{}"
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def test_failed_model_list_write_cannot_change_the_cached_catalog(catalog, monkeypatch):
     assert run_sync() is not None
     before = json.dumps(session.models_cache())
