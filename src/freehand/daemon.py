@@ -95,8 +95,8 @@ def ensure(cwd: Path) -> dict[str, Any]:
             return {"url": state["url"], "version": answer.get("version"), "reused": True, "stale": True}
         except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException):
             pass
-        end = time.time() + 10
-        while time.time() < end and ping(state) is not None:
+        end = time.monotonic() + 10
+        while time.monotonic() < end and ping(state) is not None:
             time.sleep(0.1)
     auth.home().mkdir(parents=True, exist_ok=True, mode=0o700)
     log_path = auth.home() / "web.log"

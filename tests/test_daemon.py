@@ -185,3 +185,21 @@ def test_persistent_startup_denial_is_reported_not_treated_as_missing(tmp_path, 
         daemon.ensure(tmp_path)
     assert read.call_count == (3 if windows else 2)
     launch.assert_called_once()
+
+
+def test_replacement_wait_ignores_wall_clock_rollback(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    state = {"build": "old", "url": "http://localhost"}
+    monkeypatch.setattr(daemon, "read_state", lambda: state)
+    monkeypatch.setattr(daemon, "ping", lambda current: state)
+    monkeypatch.setattr(daemon, "_call", Mock())
+    monkeypatch.setattr(daemon, "build_id", lambda: "new")
+    monkeypatch.setattr(daemon.osutil, "popen_detached", Mock(side_effect=RuntimeError("launch")))
+    ticks = iter([0, 1, 11])
+    wall = iter([10000, 1, 2, 3])
+    clock = SimpleNamespace(time=lambda: next(wall), monotonic=lambda: next(ticks), sleep=Mock())
+    monkeypatch.setattr(daemon, "time", clock)
+    with pytest.raises(RuntimeError, match="launch"):
+        daemon.ensure(tmp_path)
+    clock.sleep.assert_called_once_with(0.1)
