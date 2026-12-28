@@ -440,6 +440,18 @@ def test_an_interrupted_save_leaves_the_previous_session_files(kind, tmp_path, i
     assert c.messages() == [{"text": "first"}]
 
 
+def test_anonymous_usage_records_are_not_all_the_same_call(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    rows = [{"type": "assistant", "message": {"model": "test", "id": key, "usage": {"input_tokens": 3}}}
+            for key in (None, None, "abc", "abc")]
+    (project / "session.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    by = {}
+    stats.claude_code(0, by, tmp_path)
+    assert by["Claude Code|test"].calls == 3
+    assert by["Claude Code|test"].input == 9
+
+
 def test_models_catalog_sync_updates_context_window_and_pricing_and_stats(capsys):
     catalog = {
         "acme": {

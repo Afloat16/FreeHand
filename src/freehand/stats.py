@@ -113,9 +113,10 @@ def claude_code(since: float, by: dict[str, Totals], root: Path | None = None) -
             if ev.get("type") != "assistant" or not u:
                 continue
             key = (msg.get("id"), ev.get("requestId"))
-            if key in seen:
-                continue
-            seen.add(key)
+            if any(key):
+                if key in seen:
+                    continue
+                seen.add(key)
             read, written = int(u.get("cache_read_input_tokens") or 0), int(u.get("cache_creation_input_tokens") or 0)
             model = msg.get("model")
             by.setdefault(f"Claude Code|{model}", Totals()).add(
