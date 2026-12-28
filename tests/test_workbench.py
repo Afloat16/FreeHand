@@ -502,3 +502,14 @@ def test_a_folder_outside_any_repository_is_said_to_be_one_rather_than_a_failure
     assert get(client, "git", sid) == (200, {"repo": False})
     git(client.hub.cwd, "init", "-b", "main")
     assert get(client, "git", sid)[1]["branch"] == "main"
+
+
+def test_invalid_skill_does_not_hide_editable_neighbors(client):
+    root = auth.home() / "skills"
+    for name, body in (("bad", b"\xff"), ("good", b"valid")):
+        folder = root / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_bytes(body)
+    status, data = get(client, "skills")
+    assert status == 200
+    assert [(row["name"], row["text"]) for row in data["items"]] == [("good", "valid")]

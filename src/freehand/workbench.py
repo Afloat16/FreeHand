@@ -523,9 +523,14 @@ class Workbench:
             root = auth.home() / "skills"
             rows = []
             for path in sorted(root.glob("*/SKILL.md")):
-                if path.is_symlink() or path.parent.is_symlink() or path.stat().st_size > 1_000_000:
+                try:
+                    if (path.is_symlink() or path.parent.is_symlink() or not path.is_file()
+                            or path.stat().st_size > 1_000_000):
+                        continue
+                    text = path.read_text(encoding="utf-8")
+                except (OSError, UnicodeError):
                     continue
-                rows.append({"name": path.parent.name, "text": path.read_text(encoding="utf-8"), "path": str(path)})
+                rows.append({"name": path.parent.name, "text": text, "path": str(path)})
             return {"items": rows}
         if action in ("git-summary", "scripts"):
             _, cwd, project = self.place(data)
