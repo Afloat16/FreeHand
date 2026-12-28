@@ -55,7 +55,8 @@ def available(cwd: Path, project: bool = True, taken: Any = ()) -> list[dict[str
             if not NAME.fullmatch(name):
                 continue
             try:
-                text = f.read_text(encoding="utf-8", errors="replace")[:20000]
+                with f.open(encoding="utf-8", errors="replace") as stream:
+                    text = stream.read(20000)
             except OSError:
                 continue
             about = session.front_matter(text).get("description") or _first_line(text)

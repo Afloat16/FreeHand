@@ -89,3 +89,17 @@ def test_no_command_lookup_for_ordinary_messages(tmp_path, monkeypatch):
     monkeypatch.setattr(usercommands, "available", unexpected)
     for text in ("hello", "see /usr/bin", "`run /deploy now`"):
         assert usercommands.expand_inline(tmp_path, text) == text
+
+
+def test_command_listing_only_reads_the_description_window(tmp_path, monkeypatch):
+    from unittest.mock import mock_open
+
+    path = tmp_path / "large.md"
+    path.write_text("# Heading")
+    monkeypatch.setattr(usercommands, "command_dirs", lambda *args: [tmp_path])
+    monkeypatch.setattr(session, "skills", lambda *args: [])
+    opened = mock_open(read_data="# Heading\n" + "x" * 30000)
+    monkeypatch.setattr(type(path), "open", lambda self, *a, **kw: opened())
+    commands = usercommands.available(tmp_path)
+    assert next(c for c in commands if c["name"] == "large")["description"] == "Heading"
+    opened().read.assert_called_once_with(20000)
