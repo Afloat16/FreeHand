@@ -18,6 +18,7 @@ terminal footer; the model never sees it.
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import tempfile
@@ -38,7 +39,9 @@ MAX_TIMEOUT_S = 120.0
 def _clamp_timeout(raw: Any, default: float = DEFAULT_TIMEOUT_S, *, minimum: float = 1.0) -> float:
     try:
         value = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(value):
         return default
     return max(minimum, min(value, MAX_TIMEOUT_S))
 
@@ -77,9 +80,9 @@ def _command_spec(raw: Any) -> dict[str, Any] | None:
     if raw.get("refresh_s") is not None:
         try:
             val = float(raw["refresh_s"])
-            if val > 0:
+            if math.isfinite(val) and val > 0:
                 refresh_s = max(1.0, val)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             refresh_s = None
     return {"command": command.strip(), "timeout_s": timeout_s, "refresh_s": refresh_s}
 

@@ -239,3 +239,10 @@ def test_interactive_status_line_runs_on_start_and_post_turn_without_model_visib
     # Model never sees status-line output
     sent_json = json.dumps(srv.requests)
     assert "tok=" not in sent_json and "second line never shown" not in sent_json
+
+
+def test_invalid_timing_values_do_not_break_status_worker():
+    for value in ("NaN", "Infinity", 10**400):
+        spec = hooks._command_spec({"command": "echo ready", "timeout_s": value, "refresh_s": value})
+        assert spec["timeout_s"] == hooks.DEFAULT_FOOTER_TIMEOUT_S
+        assert spec["refresh_s"] is None
