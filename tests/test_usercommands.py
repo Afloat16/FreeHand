@@ -89,3 +89,16 @@ def test_no_command_lookup_for_ordinary_messages(tmp_path, monkeypatch):
     monkeypatch.setattr(usercommands, "available", unexpected)
     for text in ("hello", "see /usr/bin", "`run /deploy now`"):
         assert usercommands.expand_inline(tmp_path, text) == text
+
+
+def test_instruction_read_stops_after_the_truncation_probe(tmp_path, monkeypatch):
+    from unittest.mock import mock_open
+
+    path = tmp_path / "AGENTS.md"
+    monkeypatch.setattr(session, "project_files", lambda cwd: [path])
+    monkeypatch.setattr(session, "user_file", lambda: None)
+    opened = mock_open(read_data="世界abc")
+    monkeypatch.setattr(type(path), "open", lambda self, *a, **kw: opened())
+    result = session.context_block(tmp_path, max_chars=2, mcp_names=[])
+    assert "世界\n…[truncated;" in result
+    opened().read.assert_called_once_with(3)

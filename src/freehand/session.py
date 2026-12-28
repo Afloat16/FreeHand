@@ -1435,7 +1435,8 @@ def context_block(cwd: Path, max_chars: int = 40000, project: bool = True,
     mine = user_file()
     for f, tag in ([(mine, "user_instructions")] if mine else []) + [
             (f, "project_instructions") for f in (project_files(cwd) if project else [])]:
-        text = f.read_text(encoding="utf-8", errors="replace")
+        with f.open(encoding="utf-8", errors="replace") as stream:
+            text = stream.read(max_chars + 1)
         if len(text) > max_chars:
             text = text[:max_chars] + f"\n…[truncated; full file: {f}]"
         parts.append(f'<{tag} path="{f}">\n{text.strip()}\n</{tag}>')
