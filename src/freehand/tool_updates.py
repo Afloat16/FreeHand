@@ -23,7 +23,8 @@ def manager() -> str | None:
             text = uv.read_text(encoding='utf-8')
             # Recognize only uv's plain, unpinned tool receipt on Python 3.10 (no stdlib TOML reader).
             if sys.version_info < (3, 11):
-                if text.startswith('[tool]\nrequirements = [{ name = "freehand-ai" }]\n'):
+                if (text.startswith('[tool]\nrequirements = [{ name = "freehand-ai" }]\n')
+                        and not any(line.lstrip().startswith('constraints') for line in text.splitlines())):
                     return 'uv'
             else:
                 import tomllib

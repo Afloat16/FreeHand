@@ -191,3 +191,14 @@ def test_tool_updates_preserve_manager_and_target(tool_install, monkeypatch, cas
             return
     assert pip.install('999.0.0') == (case == 'ok')
     assert len(calls) == (1 if case == 'ok' else 0)
+
+
+def test_legacy_uv_receipt_with_constraints_is_not_upgraded(pip_install, monkeypatch):
+    pip, _, _ = pip_install
+    receipt = Path(sys.prefix) / "uv-receipt.toml"
+    plain = '[tool]\nrequirements = [{ name = "freehand-ai" }]\n'
+    monkeypatch.setattr(sys, "version_info", (3, 10))
+    receipt.write_text(plain, encoding="utf-8")
+    assert pip.tool_updates.manager() == "uv"
+    receipt.write_text(plain + 'constraints = [{ name = "freehand-ai", specifier = "<2" }]\n', encoding="utf-8")
+    assert pip.tool_updates.manager() is None
