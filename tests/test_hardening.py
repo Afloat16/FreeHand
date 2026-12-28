@@ -482,6 +482,16 @@ def test_models_catalog_sync_updates_context_window_and_pricing_and_stats(capsys
     assert stats.estimate("gw-gpt-6-astra", 1_000_000, 0, 0, 0) == pytest.approx(10.0)
 
 
+def test_output_only_usage_is_not_reported_as_free(monkeypatch):
+    monkeypatch.setattr(stats, "estimate", lambda *args: None)
+    usage = stats.Totals()
+    usage.add("session", "unknown", 1, 0, 0, 0, 200)
+    assert "unpriced" in stats.report({"Freehand|unknown": usage}, False)[1]
+    priced = stats.Totals()
+    priced.add("session", "free", 1, 0, 0, 0, 200, cost=0.0)
+    assert "unpriced" not in stats.report({"Freehand|free": priced}, False)[1]
+
+
 def test_mcp_sanitizes_mime_extension_and_persistent_daemon_keeps_state(tmp_path, capsys):
     png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
     text = mcp.result_text({"content": [{"type": "image", "data": png, "mimeType": "image/../../evil;x=1"}]},

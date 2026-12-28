@@ -27,7 +27,7 @@ class Totals:
     written: int = 0
     output: int = 0
     cost: float = 0.0
-    unpriced: int = 0       # input tokens of models without a price
+    unpriced: int = 0       # input and output tokens of models without a price
 
     def add(self, sid: str, model: str | None, calls: int, inp: int, cached: int, written: int, out: int,
             cost: float | None = None) -> None:
@@ -40,7 +40,7 @@ class Totals:
         if cost is None:
             cost = estimate(model, inp, cached, written, out)
         if cost is None:
-            self.unpriced += inp
+            self.unpriced += inp + out
         else:
             self.cost += cost
 
