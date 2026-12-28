@@ -577,9 +577,13 @@ class Workbench:
                 require(file.is_file() and file.stat().st_size <= 1_000_000,
                   "This file is too large to show as a diff.")
                 try:
-                    patch = "\n".join("+" + line for line in file.read_text(encoding="utf-8").splitlines())
+                    text = file.read_text(encoding="utf-8")
                 except UnicodeError:
+                    text = None
+                if text is None or "\0" in text:
                     patch = "Binary file. Open the file preview instead."
+                else:
+                    patch = "\n".join("+" + line for line in text.splitlines())
             else:
                 patch = read_git(root, "diff", "--no-ext-diff", "--no-textconv", "--no-color",
                                  "--ignore-submodules=dirty", *(["--cached"] if staged else []), "--", path)

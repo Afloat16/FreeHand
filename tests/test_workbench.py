@@ -502,3 +502,15 @@ def test_a_folder_outside_any_repository_is_said_to_be_one_rather_than_a_failure
     assert get(client, "git", sid) == (200, {"repo": False})
     git(client.hub.cwd, "init", "-b", "main")
     assert get(client, "git", sid)[1]["branch"] == "main"
+
+
+def test_untracked_diff_recognizes_binary_even_when_utf8_decodes(client):
+    sid = create(client)
+    cwd = client.hub.cwd
+    git(cwd, "init")
+    path = cwd / "sample.bin"
+    path.write_bytes(b"abc\0def")
+    status, data = get(client, "git-diff", sid, path=path.name, untracked="1")
+    assert status == 200 and data["patch"].startswith("Binary file.")
+    path.write_bytes(b"abc\ndef")
+    assert get(client, "git-diff", sid, path=path.name, untracked="1")[1]["patch"] == "+abc\n+def"
