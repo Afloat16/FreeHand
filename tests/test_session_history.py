@@ -143,3 +143,21 @@ def test_oversized_turn_stays_whole_and_incomplete_result_is_retried(tmp_path):
     page = index.page(tmp_path)
     assert page['history'][-1]['done']
     assert index.page(tmp_path, page['older'])['history'] + page['history'] == control.history(tmp_path)
+
+
+def test_fork_streams_journal_across_large_partial_tail(tmp_path, monkeypatch):
+    log = tmp_path / "log" / "journal.jsonl"
+    log.parent.mkdir()
+    complete = b"a" * (1024 * 1024 + 5) + b"\n"
+    log.write_bytes(complete + b"b" * 1100000)
+    dest = tmp_path / "branch"
+    with monkeypatch.context() as patch:
+        def unexpected(*args):
+            raise AssertionError("Journal was read into memory in full")
+        patch.setattr(Path, "read_bytes", unexpected)
+        session.copy_journal(tmp_path, dest)
+    assert (dest / "log" / log.name).read_bytes() == complete
+    log.write_bytes(b"unfinished")
+    session.copy_journal(tmp_path, dest)
+    assert list((dest / "log").iterdir()) == [dest / "log" / log.name]
+    assert (dest / "log" / log.name).read_bytes() == complete

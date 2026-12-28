@@ -969,17 +969,29 @@ def copy_journal(src: Path, new: Path) -> None:
     """*src*'s journal into *new*, whole lines only and written in one step: another process may be appending to
     it, and a trailing line caught mid-write would otherwise join the next record written here onto itself."""
     try:
-        data = (src / "log" / "journal.jsonl").read_bytes()
+        source = (src / "log" / "journal.jsonl").open("rb")
     except FileNotFoundError:
         return
-    end = data.rfind(b"\n") + 1                    # a line without its newline is one still being written
-    if not end:
-        return
-    target = new / "log" / "journal.jsonl"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
-    tmp.write_bytes(data[:end])
-    os.replace(tmp, target)
+    with source:
+        remaining = os.fstat(source.fileno()).st_size
+        target = new / "log" / "journal.jsonl"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
+        try:
+            with tmp.open("xb") as out:
+                end = 0
+                while remaining and (block := source.read(min(remaining, 1024 * 1024))):
+                    last = block.rfind(b"\n")
+                    if last >= 0:
+                        end = out.tell() + last + 1
+                    out.write(block)
+                    remaining -= len(block)
+                if not end:
+                    return
+                out.truncate(end)
+            os.replace(tmp, target)
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict[str, Any]] | None = None,
