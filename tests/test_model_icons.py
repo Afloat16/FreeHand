@@ -125,3 +125,18 @@ def test_catalog_recovers_on_the_next_request_after_an_access_error(monkeypatch)
         busy.setattr(osutil, 'read_text', deny)
         assert not modelicons.icon_for('claude')
     assert modelicons.icon_for('claude')
+
+
+def test_batch_icon_lookup_reads_each_catalog_list_once(monkeypatch):
+    class Counted(list):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    icons, heads = Counted(["claude-color"]), Counted(["claude"])
+    monkeypatch.setattr(modelicons, "index", lambda: {"icons": icons, "heads": heads})
+    result = modelicons.icons_for(["claude-1", "claude-2", "claude-1"])
+    assert result == {"claude-1": "claude-color", "claude-2": "claude-color"}
+    assert icons.reads == heads.reads == 1

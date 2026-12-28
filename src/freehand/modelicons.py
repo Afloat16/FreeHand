@@ -112,7 +112,10 @@ def icon_for(model: str, data: dict[str, Any] | None = None) -> str:
     "acme-dev-anthropic-claude-opus-5-5-20260101": the longest end of the name the catalog knows (or a family it
     knows, for a model newer than the catalog) is the model, and what comes before it a gateway's words."""
     data = index() if data is None else data
-    icons = set(data.get("icons") or [])
+    return _lookup(model, data, set(data.get("icons") or []), set(data.get("heads") or []))
+
+
+def _lookup(model: str, data: dict[str, Any], icons: set[str], heads: set[str]) -> str:
     if not icons or not model:
         return ""
     models, families = data.get("models") or {}, data.get("families") or {}
@@ -130,7 +133,6 @@ def icon_for(model: str, data: dict[str, Any] | None = None) -> str:
         if fam:
             found_at, maker, family = i, families[fam], fam
             break
-    heads = set(data.get("heads") or [])
     named = [w for w in words if re.sub(r"\d+$", "", w) in heads]
     if found_at < 0:
         # neither knows it (or there is no catalog): a word of the name that is a brand, a family's first
@@ -152,7 +154,8 @@ def icon_for(model: str, data: dict[str, Any] | None = None) -> str:
 
 def icons_for(names: list[str]) -> dict[str, str]:
     data = index()
-    return {n: icon_for(n, data) for n in names}
+    icons, heads = set(data.get("icons") or []), set(data.get("heads") or [])
+    return {n: _lookup(n, data, icons, heads) for n in dict.fromkeys(names)}
 
 
 def svg(slug: str) -> bytes | None:
