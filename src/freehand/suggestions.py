@@ -30,8 +30,13 @@ def clean(text: str) -> str:
 
 def context(entries: list[dict[str, Any]]) -> str:
     # Only public conversation text: never tool output, reasoning, project instructions, images or credentials.
-    recent = [{"role": e["type"], "text": str(e.get("text") or "")[-3000:]}
-              for e in entries if e.get("type") in ("user", "assistant")][-8:]
+    recent = []
+    for entry in reversed(entries):
+        if entry.get("type") in ("user", "assistant"):
+            recent.append({"role": entry["type"], "text": str(entry.get("text") or "")[-3000:]})
+            if len(recent) == 8:
+                break
+    recent.reverse()
     while recent and len(json.dumps(recent, ensure_ascii=False)) > MAX_CONTEXT_CHARS:
         recent.pop(0)
     return json.dumps(recent, ensure_ascii=False)

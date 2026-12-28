@@ -61,6 +61,17 @@ def test_one_tool_free_request_uses_public_text_and_never_executes_tools(tmp_pat
         srv.close()
 
 
+def test_suggestion_context_stops_at_eight_public_messages():
+    class Old(dict):
+        def get(self, key, default=None):
+            raise AssertionError("Read beyond the eight relevant messages")
+
+    entries = [Old()]
+    for i in range(8):
+        entries.extend([{"type": "user", "text": str(i)}, {"type": "tool", "text": "private"}])
+    assert json.loads(suggestions.context(entries)) == [{"role": "user", "text": str(i)} for i in range(8)]
+
+
 def test_context_is_bounded_and_only_recent_public_messages_are_sent():
     entries = [{"type": "user", "text": "old message"}] + [
         {"type": "assistant" if i % 2 else "user", "text": str(i) + "x" * 10000} for i in range(20)]
