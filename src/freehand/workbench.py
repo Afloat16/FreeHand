@@ -540,7 +540,7 @@ class Workbench:
             require(folder.is_dir(), "Select a directory.")
             rows = []
             for path in sorted(folder.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
-                if len(rows) >= 2000:
+                if len(rows) > 2000:
                     break
                 if path.name == ".git" or not (path.resolve() == base or base in path.resolve().parents):
                     continue
@@ -550,7 +550,7 @@ class Workbench:
                                  "bytes": stat.st_size, "modified": stat.st_mtime, "symlink": path.is_symlink()})
                 except OSError:
                     pass
-            return {"root": str(base), "folder": str(folder), "items": rows, "cut": len(rows) == 2000}
+            return {"root": str(base), "folder": str(folder), "items": rows[:2000], "cut": len(rows) > 2000}
         if action == "git":
             try:
                 return git_status(cwd)

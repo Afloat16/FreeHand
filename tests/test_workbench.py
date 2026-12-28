@@ -502,3 +502,17 @@ def test_a_folder_outside_any_repository_is_said_to_be_one_rather_than_a_failure
     assert get(client, "git", sid) == (200, {"repo": False})
     git(client.hub.cwd, "init", "-b", "main")
     assert get(client, "git", sid)[1]["branch"] == "main"
+
+
+def test_directory_limit_distinguishes_full_from_truncated(client, monkeypatch):
+    sid = create(client)
+    cwd = client.hub.cwd
+    path = cwd / "visible"
+    path.touch()
+    original = Path.iterdir
+    entries = [path] * 2000  # Exercise the boundary without creating thousands of files.
+    monkeypatch.setattr(Path, "iterdir", lambda p: iter(entries) if p == cwd else original(p))
+    assert get(client, "files", sid)[1]["cut"] is False
+    entries.append(path)
+    listing = get(client, "files", sid)[1]
+    assert listing["cut"] is True and len(listing["items"]) == 2000
