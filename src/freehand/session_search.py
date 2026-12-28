@@ -71,9 +71,14 @@ def _refresh(db: sqlite3.Connection, found: list[Session]) -> None:
             continue
         offset = 0
         if old:
-            inode, size, *_ = json.loads(old)
-            if inode == stamp[0] and size < stamp[1]:
-                offset = size
+            try:
+                previous = json.loads(old)
+            except (TypeError, ValueError, RecursionError):
+                previous = None
+            if (isinstance(previous, list) and len(previous) == len(stamp)
+                    and all(type(n) is int for n in previous)
+                    and previous[0] == stamp[0] and 0 < previous[1] < stamp[1]):
+                offset = previous[1]
         try:
             messages, offset, complete = _messages(d, offset, stamp[1])
         except OSError:

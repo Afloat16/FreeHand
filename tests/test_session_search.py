@@ -133,3 +133,15 @@ def test_concurrent_searches_share_a_build_and_skip_cancelled_work(tmp_path, mon
     with ThreadPoolExecutor(3) as pool:
         results = list(pool.map(hub.search, ["original", "text", "other"]))
     assert list(map(len, results)) == [1, 1, 0] and len(calls) == 1
+
+
+def test_search_repairs_invalid_cached_offsets(tmp_path):
+    log = conversation(tmp_path, "Notes")
+    append(log, {"kind": "user", "text": "bluebird"})
+    hub = server.Hub(tmp_path)
+    assert hub.search("bluebird")
+    for stamp in ("{", "null", "[]", json.dumps([log.stat().st_ino, "bad", 0, 0])):
+        with contextlib.closing(sqlite3.connect(hub.search_index.path)) as db, db:
+            db.execute("UPDATE journals SET stamp=?", (stamp,))
+            db.execute("DELETE FROM messages")
+        assert hub.search("bluebird")[0]["line"] == "bluebird"
