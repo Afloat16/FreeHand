@@ -70,6 +70,12 @@ def test_context_is_bounded_and_only_recent_public_messages_are_sent():
     assert "old message" not in packed and "private" not in packed
 
 
+def test_suggestion_rejects_hidden_line_breaks_and_control_bytes():
+    for separator in ("\r", "\u2028", "\u2029", "\x85", "\x00", "\x1b"):
+        assert suggestions.clean("Continue" + separator + "next") == ""
+    assert suggestions.clean("“继续检查”") == "继续检查"
+
+
 @pytest.mark.parametrize("reply", ["", "  ", "x" * 161, "one\ntwo", "```bad```", "# Heading", "- Option"])
 def test_empty_or_malformed_suggestions_are_not_displayed(reply):
     assert suggestions.clean(reply) == ""
