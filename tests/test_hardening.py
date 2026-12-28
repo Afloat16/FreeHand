@@ -346,6 +346,27 @@ def test_doctor_shows_a_malformed_proxy_instead_of_failing(tmp_path, isolated_ho
     assert "password" not in out
 
 
+def test_failed_trash_cleanup_keeps_trace_and_reports_no_savings(isolated_home, monkeypatch, capsys):
+    trash = isolated_home / "trash" / "old"
+    trace = isolated_home / "trace" / "old"
+    trash.mkdir(parents=True)
+    trace.mkdir(parents=True)
+    (trash / "data").write_bytes(b"x" * 2048)
+    os.utime(trash, (1, 1))
+    remove = cli.safepath.remove
+
+    def busy(root, path):
+        if path == trash:
+            raise PermissionError("busy")
+        remove(root, path)
+
+    monkeypatch.setattr(cli.safepath, "remove", busy)
+    assert cli.main(["gc"]) == 0
+    assert trace.exists() and trash.exists()
+    output = capsys.readouterr().out
+    assert "could not remove" in output and f"Freed {cli._fmt_bytes(0)}" in output
+
+
 @pytest.mark.parametrize("web", [False, True], ids=["cli", "web"])
 def test_gc_retention_starts_when_session_moves_to_trash(web, tmp_path, isolated_home):
     if web:

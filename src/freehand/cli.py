@@ -1162,7 +1162,7 @@ def cmd_gc(args: argparse.Namespace) -> int:
     freed = 0
     actions: list[str] = []
 
-    def remove(path: Path, label: str) -> None:
+    def remove(path: Path, label: str) -> bool:
         """Remove *path*, which must be inside Freehand's home through real folders only: a link on the way (a
         session's log/ pointing elsewhere, say) is never followed, and a link itself is removed, not its target."""
         nonlocal freed
@@ -1170,15 +1170,17 @@ def cmd_gc(args: argparse.Namespace) -> int:
             safepath.check_within(home, path)
         except (safepath.OutsideRoot, OSError):
             actions.append(f"  skipped {label}: it is reached through a link or is not under {home}")
-            return
+            return False
         size = 0 if osutil.is_link(path) else _dir_bytes(path)
-        freed += size
-        actions.append(f"  {'would remove' if dry else 'removed'} {label} ({_fmt_bytes(size)})")
         if not dry:
             try:
                 safepath.remove(home, path)
             except (safepath.OutsideRoot, OSError) as exc:
                 actions.append(f"  could not remove {label}: {exc}")
+                return False
+        freed += size
+        actions.append(f"  {'would remove' if dry else 'removed'} {label} ({_fmt_bytes(size)})")
+        return True
 
     # 1. Trash entries older than --days
     trash = home / "trash"
@@ -1190,9 +1192,7 @@ def cmd_gc(args: argparse.Namespace) -> int:
                     trashed_at = (entry / session.TRASHED_AT).stat().st_mtime
                 except (FileNotFoundError, NotADirectoryError):
                     trashed_at = entry.stat().st_mtime
-                if trashed_at < cutoff:
-                    remove(entry, f"trash/{entry.name}")
-                else:
+                if trashed_at >= cutoff or not remove(entry, f"trash/{entry.name}"):
                     # A session in the trash can still be moved back, so its trace stays with it. A name clash in
                     # the trash adds "-<unix time>" to the session's name.
                     name = entry.name
