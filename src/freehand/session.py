@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import platform
 import re
@@ -579,8 +580,17 @@ def refresh_models(token: str, api_base: str, provider: str = providers.RESPONSE
 
 
 def _catalog_price(cost: Any, tiers: bool = True) -> dict[str, Any] | None:
-    if not (isinstance(cost, dict) and isinstance(cost.get("input"), (int, float))
-            and isinstance(cost.get("output"), (int, float))):
+    def rate(value: Any) -> bool:
+        if type(value) not in (int, float) or value < 0:
+            return False
+        try:
+            return math.isfinite(value)
+        except OverflowError:
+            return False
+
+    if not isinstance(cost, dict) or not rate(cost.get("input")) or not rate(cost.get("output")):
+        return None
+    if any(cost.get(k) is not None and not rate(cost[k]) for k in ("cache_read", "cache_write")):
         return None
     inp = float(cost["input"]) / 1e6
     read, write = cost.get("cache_read"), cost.get("cache_write")

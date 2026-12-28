@@ -55,6 +55,16 @@ def run_sync():
     return job
 
 
+def test_invalid_rates_do_not_poison_other_prices():
+    models = listing("free", "maker/free", 0, 0)
+    for index, value in enumerate((-1, True, float("nan"), float("inf"), 10**400)):
+        models.update(listing(f"bad{index}", "maker/unknown", value, 1))
+    models.update(listing("bad-cache", "maker/unknown", 1, 1, cache_read=-2))
+    prices = session.catalog_prices({"maker": {"models": models}})
+    assert list(prices) == ["free"]
+    assert prices["free"]["input"] == 0
+
+
 def test_the_makers_own_price_wins_over_resellers_and_the_common_price_where_there_is_no_maker():
     prices = session.catalog_prices(CATALOG)
     long = prices["new-model"].pop("long")
