@@ -197,12 +197,15 @@ def status_rows(root: Path, names: list[str]) -> list[dict]:
     `unchecked`: it may not really have changed."""
     fields = read_git(root, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=dirty",
                       names=names).split("\0")
+    incomplete = "Git status is incomplete. Reduce the number of changed files and try again."
+    require(fields.pop() == "", incomplete, 409)
     rows = []
     while fields:
         row = fields.pop(0)
-        if not row:
-            continue
-        old = fields.pop(0) if row[0] in "RC" or row[1] in "RC" else None
+        require(len(row) > 3, incomplete, 409)
+        renamed = row[0] in "RC" or row[1] in "RC"
+        require(not renamed or bool(fields), incomplete, 409)
+        old = fields.pop(0) if renamed else None
         rows.append({"index": row[0], "worktree": row[1], "path": row[3:], "from": old})
     if names and rows:
         wanted, filtered = set(names), set()

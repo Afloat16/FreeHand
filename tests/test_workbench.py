@@ -502,3 +502,12 @@ def test_a_folder_outside_any_repository_is_said_to_be_one_rather_than_a_failure
     assert get(client, "git", sid) == (200, {"repo": False})
     git(client.hub.cwd, "init", "-b", "main")
     assert get(client, "git", sid)[1]["branch"] == "main"
+
+
+def test_git_status_never_returns_partial_paths(tmp_path, monkeypatch):
+    for output in ("?? unfinished", "R  new\0", "R  new\0part", "M"):
+        monkeypatch.setattr(workbench, "read_git", lambda *args, **kwargs: output)
+        with pytest.raises(workbench.WorkbenchError, match="incomplete"):
+            workbench.status_rows(tmp_path, [])
+    monkeypatch.setattr(workbench, "read_git", lambda *args, **kwargs: "R  new\0old\0")
+    assert workbench.status_rows(tmp_path, [])[0]["from"] == "old"
