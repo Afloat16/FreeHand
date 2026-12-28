@@ -447,3 +447,19 @@ def test_find_images_handles_multi_extension_and_apostrophe_edge_cases(tmp_path)
     ]
     assert problems == []
     assert inputs.find_images(r"foo\\ bar.png", tmp_path) == ([], [])
+
+
+def test_completion_refresh_survives_wall_clock_rollback(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    clock = SimpleNamespace(time=lambda: 100000, monotonic=lambda: 10)
+    monkeypatch.setattr(inputs, "time", clock)
+    index = inputs.FileIndex(tmp_path)
+    names = iter([["old"], ["new"]])
+    monkeypatch.setattr(index, "_scan", lambda root: next(names))
+    assert index.list() == ["old"]
+    clock.time = lambda: 1
+    clock.monotonic = lambda: 20
+    assert index.list() == ["old"]
+    clock.monotonic = lambda: 26
+    assert index.list() == ["new"]

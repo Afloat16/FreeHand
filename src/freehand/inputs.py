@@ -180,7 +180,7 @@ class FileIndex:
 
     def list(self) -> list[str]:
         roots = session.file_search_roots(self.root, self.project)
-        if roots != self.roots or time.time() - self.loaded > 15:
+        if roots != self.roots or time.monotonic() - self.loaded > 15:
             files, dirs = {}, {}
             for root in roots:
                 prefix = "" if root == self.root else root.name + "/"
@@ -198,7 +198,7 @@ class FileIndex:
             self.files = [path for path, _ in files.values()]
             self.dirs = sorted(path for path, _ in dirs.values())
             self.search_names = dict([*files.values(), *dirs.values()])
-            self.roots, self.loaded = roots, time.time()
+            self.roots, self.loaded = roots, time.monotonic()
         return self.files
 
     @staticmethod
