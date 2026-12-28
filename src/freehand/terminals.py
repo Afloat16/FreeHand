@@ -71,6 +71,15 @@ class Terminal:
 
     def _read(self) -> None:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
+        def append(text: str) -> None:
+            if text:
+                with self.lock:
+                    self.output += text
+                    cut = max(0, len(self.output) - 1_000_000)
+                    self.output = self.output[cut:]
+                    self.offset += cut
+
         try:
             while True:
                 if self.console:
@@ -83,14 +92,11 @@ class Terminal:
                         continue
                 if not data:
                     break
-                with self.lock:
-                    self.output += decoder.decode(data)
-                    cut = max(0, len(self.output) - 1_000_000)
-                    self.output = self.output[cut:]
-                    self.offset += cut
+                append(decoder.decode(data))
         except OSError:
             pass
         finally:
+            append(decoder.decode(b"", final=True))
             self.process.wait()
             if self.console:
                 self.process.dispose()

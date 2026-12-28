@@ -238,6 +238,20 @@ def test_discard_retargeted_link_preserves_edit_to_its_new_target(client):
     assert link.readlink() == Path("first.txt")
 
 
+def test_terminal_flushes_an_incomplete_character_at_eof():
+    import threading
+    from unittest.mock import Mock
+    from freehand.terminals import Terminal
+
+    term = Terminal.__new__(Terminal)
+    term.console, term.lock, term.process = True, threading.Lock(), Mock()
+    term.output, term.offset = "", 0
+    term.process.read.side_effect = [b"\xe4", b"\xb8\xad\xe4", b""]
+    term._read()
+    assert term.output == "中�"
+    term.process.dispose.assert_called_once()
+
+
 def test_terminal_interaction_interrupt_and_owner_isolation(client):
     sid, other = create(client), create(client, True)
     status, terminal = post(client, "terminal", sid, action="start")
