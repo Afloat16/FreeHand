@@ -94,6 +94,8 @@ def receipt(result: str) -> tuple[str, str]:
         data = json.loads(result)
     except ValueError:
         return "", result
+    if not isinstance(data, dict):
+        return "", result
     if data.get("status") == "pending":
         return "Asked", "Sent to the conversation"
     if data.get("status") == "already_pending":
@@ -102,7 +104,11 @@ def receipt(result: str) -> tuple[str, str]:
         return "Not pending", "No longer waiting for this request"
     if data.get("status") == "skipped":
         return "Skipped", "Skipped"
-    return "Answered", "\n".join(f"{a['question']} → {a['answer']}" for a in data["answers"])
+    answers = data.get("answers")
+    if not isinstance(answers, list) or not all(isinstance(a, dict) and "question" in a and "answer" in a
+                                                for a in answers):
+        return "", result
+    return "Answered", "\n".join(f"{a['question']} → {a['answer']}" for a in answers)
 
 
 def pending_id(result: str) -> str:

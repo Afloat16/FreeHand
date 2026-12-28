@@ -728,3 +728,9 @@ def test_terminal_wait_by_id_displays_the_original_titles_and_no_tool_json(tmp_p
         drv.quit()
     finally:
         srv.close()
+
+
+def test_unknown_question_receipts_preserve_the_original_result():
+    for raw in ('null', '[]', '{"error":"stopped"}', '{"answers":[null]}', '{"answers":[{}]}'):
+        assert questions.receipt(raw) == ("", raw)
+    assert questions.receipt('{"answers":[{"question":"Q","answer":"A"}]}') == ("Answered", "Q → A")
