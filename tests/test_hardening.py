@@ -391,6 +391,23 @@ def test_gc_keeps_a_recent_snapshot_of_a_missing_workdir_and_the_trace_of_a_tras
     assert not unmounted.exists()
 
 
+def test_snapshot_maintenance_timeout_does_not_stop_log_cleanup(isolated_home, monkeypatch, capsys):
+    repo = isolated_home / "snapshots" / "busy"
+    repo.mkdir(parents=True)
+    (repo / "HEAD").touch()
+    log = isolated_home / "web.log.1"
+    log.touch()
+
+    def slow(*args, **kwargs):
+        raise subprocess.TimeoutExpired("git", 60)
+
+    monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+    monkeypatch.setattr(cli.subprocess, "run", slow)
+    assert cli.main(["gc"]) == 0
+    assert repo.exists() and not log.exists()
+    assert "snapshots/busy" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("has_lock_file", [True, False], ids=["ran", "never-ran"])
 def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, isolated_home, monkeypatch):
     folder = session.create(None, interactive=True)

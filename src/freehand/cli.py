@@ -1238,8 +1238,11 @@ def cmd_gc(args: argparse.Namespace) -> int:
                     remove(repo, f"snapshots/{repo.name} (missing workdir)")
                     continue
             if not dry and shutil.which("git") and (repo / "HEAD").exists():
-                subprocess.run(["git", f"--git-dir={repo}", "gc", "--auto", "--quiet"],
-                               capture_output=True, timeout=60)
+                try:
+                    subprocess.run(["git", f"--git-dir={repo}", "gc", "--auto", "--quiet"],
+                                   capture_output=True, timeout=60, check=True)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    actions.append(f"  skipped maintenance for snapshots/{repo.name}: {exc}")
     # 5. Rotated web.log.*
     for old_log in sorted(home.glob("web.log.*")):
         remove(old_log, old_log.name)
