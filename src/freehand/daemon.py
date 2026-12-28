@@ -127,7 +127,9 @@ def ensure(cwd: Path) -> dict[str, Any]:
         time.sleep(0.1)
     detail = ""
     try:
-        tail = log_path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-5:]
+        with log_path.open("rb") as stream:
+            stream.seek(max(0, os.fstat(stream.fileno()).st_size - 16384))
+            tail = stream.read(16384).decode("utf-8", errors="replace").strip().splitlines()[-5:]
         if tail:
             detail = ": " + " | ".join(tail)
     except OSError:

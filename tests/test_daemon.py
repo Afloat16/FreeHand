@@ -185,3 +185,17 @@ def test_persistent_startup_denial_is_reported_not_treated_as_missing(tmp_path, 
         daemon.ensure(tmp_path)
     assert read.call_count == (3 if windows else 2)
     launch.assert_called_once()
+
+
+def test_daemon_failure_bounds_diagnostics_even_with_a_long_line(tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon, "read_state", lambda: None)
+    monkeypatch.setattr(daemon, "START_TIMEOUT_S", 0)
+    monkeypatch.setattr(daemon.osutil, "popen_detached", Mock())
+    monkeypatch.setenv("FREEHAND_WEB_BUILD", "test")
+    log = daemon.auth.home() / "web.log"
+    log.parent.mkdir(exist_ok=True, parents=True)
+    log.write_bytes(b"x" * 100000 + b"\nfailed to start\n")
+    with pytest.raises(RuntimeError) as error:
+        daemon.ensure(tmp_path)
+    assert str(error.value).endswith("failed to start")
+    assert len(str(error.value)) < 17000 + len(str(log))
