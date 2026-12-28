@@ -502,3 +502,14 @@ def test_a_folder_outside_any_repository_is_said_to_be_one_rather_than_a_failure
     assert get(client, "git", sid) == (200, {"repo": False})
     git(client.hub.cwd, "init", "-b", "main")
     assert get(client, "git", sid)[1]["branch"] == "main"
+
+
+def test_git_history_follows_head_instead_of_local_branch_count(tmp_path):
+    git(tmp_path, "init", "-b", "main")
+    git(tmp_path, "commit", "--allow-empty", "-m", "starting point")
+    git(tmp_path, "checkout", "--orphan", "fresh")
+    status = workbench.git_status(tmp_path)
+    assert status["branch"] == "fresh" and status["log"] == ""
+    git(tmp_path, "checkout", "--detach", "main")
+    git(tmp_path, "branch", "-D", "main")
+    assert "starting point" in workbench.git_status(tmp_path)["log"]

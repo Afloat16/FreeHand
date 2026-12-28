@@ -258,7 +258,15 @@ def git_status(cwd: Path) -> dict:
         entry = dict(line.partition(" ")[::2] for line in block.splitlines())
         if entry.get("worktree"):
             worktrees.append(entry)
-    log = read("log", "-30", "--format=%h%x09%an%x09%ar%x09%s") if branches else ""
+    try:
+        log = read("log", "-30", "--format=%h%x09%an%x09%ar%x09%s")
+    except WorkbenchError:
+        try:
+            read("rev-parse", "--verify", "HEAD")
+        except WorkbenchError:
+            log = ""  # An unborn branch may coexist with other local branches.
+        else:
+            raise
     upstream, ahead, behind = "", 0, 0
     try:
         upstream = read("rev-parse", "--abbrev-ref", "@{upstream}").strip()
